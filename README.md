@@ -1,5 +1,7 @@
 # Pangolin
 
+[Browse all Pi Roam plugins by edikabe](https://edikabe.github.io/pi-roam-plugins/)
+
 Browse sites, domains and public or private resources. Create private hosts and web apps, preview edits and review deletions. The French-language panel requires **macOS** for Keychain access. This is an independent community plugin.
 
 ## Quick start
