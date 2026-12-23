@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "edikabe.pangolin",
+	"version": "0.1.0",
+	"title": "Pangolin",
+	"description": "Inventaire, création privée, modification et suppression de ressources Pangolin."
+}
