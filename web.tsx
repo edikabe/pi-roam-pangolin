@@ -23,8 +23,30 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 	const { setup, read, manage, review } = held.can;
 	const { pending } = held.data;
 	const top = useRef<HTMLDivElement>(null);
-	const [connection, setConnection] = useState<Settings | null>(null);
 	const action = useAction(held);
+	const configButton = {
+		display: "block",
+		boxSizing: "border-box",
+		width: "fit-content",
+		maxWidth: "100%",
+		minHeight: 38,
+		height: "auto",
+		margin: "4px auto 0",
+		padding: "8px 14px",
+		border: "1px solid #2563eb",
+		borderRadius: 7,
+		backgroundColor: "#1d4ed8",
+		color: "#fff",
+		fontSize: 14,
+		fontWeight: 600,
+		lineHeight: 1.4,
+		textAlign: "center",
+		whiteSpace: "normal",
+		overflowWrap: "anywhere",
+		cursor: action.pending ? "wait" : "pointer",
+		opacity: action.pending ? 0.65 : 1,
+	} as const;
+	const [connection, setConnection] = useState<Settings | null>(null);
 	const [rows, setRows] = useState<Record<string, unknown>[] | null>(null);
 	const [title, setTitle] = useState("");
 	const [kind, setKind] = useState("");
@@ -147,13 +169,16 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 							validation.
 						</small>
 						<small>Ces droits s’appliquent aux éditeurs du panneau et à leurs agents.</small>
-						<button type="submit" disabled={action.pending}>
-							Voir le résumé
-						</button>
+						{!connection && (
+							<button type="submit" style={configButton} disabled={action.pending}>
+								Voir le résumé et valider la configuration
+							</button>
+						)}
 					</form>
 					{connection && (
-						<fieldset disabled={action.pending}>
+						<fieldset style={{ minWidth: 0 }} disabled={action.pending}>
 							<legend>Résumé de la configuration</legend>
+							<p>Les changements ne sont pas encore enregistrés. Confirmez ci-dessous pour les appliquer.</p>
 							{(
 								[
 									["url", "API"],
@@ -173,10 +198,8 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 								);
 							})}
 							{pending.id && <p>Le changement en attente sera annulé.</p>}
-							<button type="button" onClick={() => setConnection(null)}>
-								Annuler
-							</button>{" "}
 							<button
+								style={configButton}
 								type="button"
 								onClick={() =>
 									action.run(async (ctx) => {
@@ -186,6 +209,19 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 								}
 							>
 								Confirmer la configuration
+							</button>
+							<button
+								type="button"
+								style={{
+									display: "block",
+									margin: "6px auto 0",
+									minHeight: 40,
+									padding: "6px 16px",
+									fontSize: 15,
+								}}
+								onClick={() => setConnection(null)}
+							>
+								Annuler
 							</button>
 						</fieldset>
 					)}

@@ -110,3 +110,23 @@ it("allows agent execution only after owner opt-in and still checks previews and
 		});
 	});
 });
+it("persists autoApply after a server reload", async () => {
+	const ann = await k.person("Owner");
+	await k.things.setOwner({ person: ann.person, owner: true }, context);
+	const panel = await k.thingIn(k.pi);
+	for (const enabled of [true, false]) {
+		await k.holding(ann, k.pi, panel, async (ref, ctx) => {
+			await ref.configure!(
+				{ url: "https://example.org/v1", org: "demo", edit: true, write: false, autoApply: enabled },
+				ctx,
+			);
+			assert.equal(ref.config!.value.autoApply, enabled, "configured");
+		});
+		await k.reload();
+		await k.holding(ann, k.pi, panel, async (ref, ctx) => {
+			assert.equal(ref.config!.value.autoApply, enabled, "after reload");
+			const r = JSON.parse(await ref.update!({ kind: "private", id: 7, expectedName: "Grafana", port: 81 }, ctx));
+			assert.equal(Boolean(r.autoApplyId), enabled);
+		});
+	}
+});
