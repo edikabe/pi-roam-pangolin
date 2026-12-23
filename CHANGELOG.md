@@ -2,7 +2,7 @@
 
 ### Added
 
-- Aperçu et confirmation humaine avant les écritures Pangolin.
+- Aperçu systématique et confirmation humaine par défaut, désactivable par le propriétaire.
 - Modification du sous-domaine web privé ou public.
 - Modification et suppression des ressources privées et publiques, sur autorisations distinctes.
 

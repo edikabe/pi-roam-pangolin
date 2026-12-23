@@ -16,7 +16,9 @@ import { pangolinPlugin as p } from "./plugin.ts";
 export const View = p.view("inventory");
 const base = { url: str({ max: 512 }), org: str({ max: 128 }), write: bool() };
 const Legacy = obj(base);
-export const Config = obj({ ...base, edit: opt(bool()), remove: opt(bool()) });
+const permissions = { ...base, edit: opt(bool()), remove: opt(bool()) };
+const PreviousConfig = obj(permissions);
+export const Config = obj({ ...permissions, autoApply: opt(bool()) });
 export type Settings = Static<typeof Config>;
 export const fields = {
 	name: str({ min: 1, max: 255 }),
@@ -63,8 +65,8 @@ export type Removal = Static<typeof Remove>;
 const V2 = V1.evolve(
 	(e) =>
 		e
-			.state("config", Config)
-			.args("configure", Config)
+			.state("config", PreviousConfig)
+			.args("configure", PreviousConfig)
 			.addMethod("update", obj(previousChanges), str())
 			.addMethod("remove", Remove, str())
 			.addTick("manage", { label: messages.message("manage"), gives: ["read", "update", "remove"] }),
@@ -81,7 +83,7 @@ export const Proposal = obj({
 	remove: opt(Remove),
 });
 export type Pending = Static<typeof Proposal>;
-export const Instance = V3.evolve(
+const V4 = V3.evolve(
 	(e) =>
 		e
 			.addState("pending", Proposal)
@@ -89,4 +91,5 @@ export const Instance = V3.evolve(
 			.addTick("review", { label: messages.message("review"), gives: ["read", "pending", "decide"] }),
 	{ atLeast: { review: editor } },
 );
+export const Instance = V4.evolve((e) => e.state("config", Config).args("configure", Config));
 export const InstanceId = str<IdOf<typeof Instance>>();

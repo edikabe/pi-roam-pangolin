@@ -33,9 +33,17 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 		if (!manage || !read) return;
 		setNotice("");
 		action.run(async (ctx) => {
-			if (confirm === undefined) await manage.update(change, ctx);
-			else await manage.remove({ ...change, confirm }, ctx);
+			const proposal = JSON.parse(
+				confirm === undefined ? await manage.update(change, ctx) : await manage.remove({ ...change, confirm }, ctx),
+			);
 			top.current?.scrollIntoView({ block: "start" });
+			if (config.autoApply && proposal.autoApplyId && review) {
+				setNotice(proposal.summary);
+				await review.decide({ id: proposal.autoApplyId, approve: true }, ctx);
+				setNotice(`Changement appliqué dans Pangolin.\n${proposal.summary}`);
+				setRows(null);
+				setRows(JSON.parse(await read.list({ kind }, ctx)));
+			}
 		});
 	}
 	function decide(approve: boolean) {
@@ -60,6 +68,7 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 					.filter(Boolean)
 					.join(" · ") || "Lecture seule"}
 			</strong>
+			{config.autoApply && <strong>Exécution sans confirmation humaine activée</strong>}
 			{pending.id && review && (
 				<fieldset key={pending.id} disabled={action.pending}>
 					<legend>Changement en attente · aucune écriture effectuée</legend>
@@ -80,7 +89,7 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 					</button>
 				</fieldset>
 			)}
-			<output>{notice}</output>
+			<output style={{ whiteSpace: "pre-wrap" }}>{notice}</output>
 			<ErrorLine text={action.error} />
 			{setup && (
 				<details open={!config.url}>
@@ -98,6 +107,7 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 								write: f.has("write"),
 								edit: f.has("edit"),
 								remove: f.has("remove"),
+								autoApply: f.has("autoApply"),
 							});
 						}}
 					>
@@ -127,6 +137,15 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 							<input name="remove" type="checkbox" defaultChecked={config.remove} /> Autoriser la suppression des
 							ressources privées et publiques
 						</label>
+						<label>
+							<input name="autoApply" type="checkbox" defaultChecked={config.autoApply} /> Exécuter sans
+							confirmation humaine
+						</label>
+						<small>
+							Après le résumé, les agents peuvent appliquer les opérations autorisées sans votre accord, y
+							compris les suppressions définitives si elles sont permises. Le panneau ne demande plus de seconde
+							validation.
+						</small>
 						<small>Ces droits s’appliquent aux éditeurs du panneau et à leurs agents.</small>
 						<button type="submit" disabled={action.pending}>
 							Voir le résumé
@@ -142,6 +161,7 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 									["write", "Création"],
 									["edit", "Modification"],
 									["remove", "Suppression"],
+									["autoApply", "Exécution sans confirmation humaine"],
 								] as const
 							).map(([k, label]) => {
 								const show = (s: Settings) =>
@@ -248,6 +268,7 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 									<Controls
 										row={r}
 										kind={kind}
+										autoApply={!!config.autoApply}
 										edit={!!config.edit}
 										remove={!!config.remove}
 										pending={action.pending}
@@ -262,6 +283,7 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 	);
 }
 function Controls({
+	autoApply,
 	row,
 	kind,
 	edit,
@@ -269,6 +291,7 @@ function Controls({
 	pending,
 	save,
 }: {
+	autoApply: boolean;
 	row: Record<string, unknown>;
 	kind: string;
 	edit: boolean;
@@ -277,6 +300,7 @@ function Controls({
 	save: (h: Change, confirm?: string) => void;
 }) {
 	const id = kind === "private" ? row.siteResourceId : row.resourceId;
+	const [diff, setDiff] = useState("");
 	const [confirm, setConfirm] = useState("");
 	const expectedName = row.name;
 	if (typeof id !== "number" || typeof expectedName !== "string") return null;
@@ -294,6 +318,26 @@ function Controls({
 					<summary>Modifier</summary>
 					<form
 						style={{ display: "grid", gap: 8 }}
+						onChange={(e) => {
+							if (!autoApply) return;
+							const f = new FormData(e.currentTarget);
+							const fields = [
+								["name", "Nom", expectedName],
+								["enabled", "Activation", row.enabled ? "yes" : "no"],
+								["destination", "Destination", row.destination],
+								["port", "Port", port],
+								["scheme", "Protocole", row.scheme],
+								["subdomain", "Sous-domaine", subdomain],
+							] as const;
+							const show = (k: string, v: unknown) =>
+								k === "enabled" ? (v === "yes" ? "oui" : "non") : String(v || "—");
+							setDiff(
+								fields
+									.filter(([k, , v]) => f.has(k) && f.get(k) !== v)
+									.map(([k, label, v]) => `${label} : ${show(k, v)} → ${show(k, f.get(k))}`)
+									.join("\n"),
+							);
+						}}
 						onSubmit={(e) => {
 							e.preventDefault();
 							const f = new FormData(e.currentTarget);
@@ -358,7 +402,15 @@ function Controls({
 								</select>
 							</label>
 						)}
-						<button type="submit">Prévisualiser les modifications</button>
+						{autoApply && diff && (
+							<div style={{ whiteSpace: "pre-wrap" }}>
+								Modification de {expectedName} (#{id}) :<br />
+								{diff}
+							</div>
+						)}
+						<button type="submit" disabled={autoApply && !diff}>
+							{autoApply ? "Appliquer les modifications" : "Prévisualiser les modifications"}
+						</button>
 					</form>
 				</details>
 			)}
@@ -370,7 +422,7 @@ function Controls({
 						<input value={confirm} onChange={(e) => setConfirm(e.target.value)} />
 					</label>
 					<button type="button" disabled={confirm !== confirmation} onClick={() => save(target, confirm)}>
-						Prévisualiser la suppression
+						{autoApply ? "Supprimer définitivement" : "Prévisualiser la suppression"}
 					</button>
 				</details>
 			)}

@@ -9,7 +9,7 @@ Browse sites, domains and public or private resources. Create private hosts and 
 1. In Pi Roam → Plugins → Add plugin, paste `git:github.com/edikabe/pi-roam-pangolin`. Ask your agent to create a Pangolin panel.
 2. As the Pi owner and panel admin, open **Connexion**, enter the HTTPS Integration API URL ending in `/v1` and the organization ID. Keep writes disabled, review the summary and confirm.
 3. In macOS Keychain Access on the server, add a generic password to the login keychain. Use the exact service name shown in the panel, your organization ID as account and a least-privilege organization API key as password. Never use a root key. Click **Sites** to test.
-4. Enable creation, edits or deletion separately if needed. The agent can only propose a change. A human editor must approve it in the panel within ten minutes. Share the panel only with trusted editors. See [Contributing](CONTRIBUTING.md) to run tests.
+4. Enable creation, edits or deletion separately if needed. By default a human editor must approve the preview within ten minutes. The owner can opt into **Exécuter sans confirmation humaine** to let agents apply permitted changes after the preview, including deletions if enabled. Share the panel only with trusted editors. See [Contributing](CONTRIBUTING.md) to run tests.
 
 ## Installation et utilisation
 
@@ -34,8 +34,10 @@ Dans **Privées** ou **Publiques**, déplier une ressource. **Modifier** permet 
 
 Via l’agent : « Désactive la ressource publique Grafana » ou « Supprime la ressource privée Grafana ». La phrase de suppression ne remplace pas la validation du résumé. Avant chaque opération, le plugin vérifie le type, l’ID et le nom dans l’inventaire de l’organisation. Après une erreur, actualiser avant de réessayer.
 
-## Validation obligatoire
+## Aperçu obligatoire et confirmation configurable
 
-Création, modification ou suppression : le plugin prépare un résumé sans écrire dans Pangolin. Il indique l’organisation, la cible et les changements (avant → après). L’agent reçoit ce résumé et le panneau l’affiche. Un éditeur humain peut **confirmer** ou **annuler** dans le panneau. Une seule demande est active par panneau, pendant 10 minutes. Une demande expirée ne peut plus être exécutée. Modifier la configuration annule la demande en attente.
+Création, modification ou suppression : le plugin prépare un résumé sans écrire dans Pangolin. Il indique l’organisation, la cible et les changements (avant → après). L’agent reçoit ce résumé et le panneau l’affiche. Par défaut, un éditeur humain doit **confirmer** ou **annuler** dans le panneau. Une seule demande est active par panneau, pendant 10 minutes. Une demande expirée ne peut plus être exécutée. Modifier la configuration annule la demande en attente.
 
-À la confirmation, le serveur relit les données et refuse d’appliquer un aperçu devenu obsolète. La vérification et l’écriture ne sont pas une transaction atomique dans Pangolin. Ne modifiez pas la même ressource en parallèle. Les consultations ne demandent pas de confirmation.
+Dans **Connexion**, le propriétaire Admin peut cocher **Exécuter sans confirmation humaine** (désactivé par défaut). Le résumé est toujours généré avant l’écriture. L’agent reçoit un identifiant à usage unique et peut appeler `apply` sans attendre votre accord. Le panneau affiche les différences pendant la saisie et ne demande plus de seconde validation. La phrase de suppression reste exigée dans le panneau. Cette option ne donne aucun droit supplémentaire mais concerne **toutes les opérations autorisées**, y compris les suppressions définitives. Les agents ont pour consigne de présenter le résumé avant `apply` ; le serveur ne peut pas vérifier sa lecture.
+
+Avant l’écriture, le serveur relit les données et refuse d’appliquer un aperçu devenu obsolète. La vérification et l’écriture ne sont pas une transaction atomique dans Pangolin. Ne modifiez pas la même ressource en parallèle. Les consultations ne demandent pas de confirmation.

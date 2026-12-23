@@ -8,10 +8,14 @@ import { Config, Instance, type Pending, Proposal, type Settings } from "./contr
 import { pangolinPlugin as p } from "./plugin.ts";
 
 const Value = p.thingValue(Instance, "settings", {
-	version: 2,
-	migrate: (old) => ({ ...(old as Settings), edit: false, remove: false }),
+	version: 3,
+	migrate: (old, from) => ({
+		...(old as Settings),
+		...(from === 1 ? { edit: false, remove: false } : {}),
+		autoApply: false,
+	}),
 	schema: Config,
-	empty: { url: "", org: "", write: false },
+	empty: { url: "", org: "", write: false, autoApply: false },
 });
 const empty: Pending = { id: "", summary: "", expires: 0, snapshot: "" };
 const Review = p.thingValue(Instance, "review", { version: 1, schema: Proposal, empty });
@@ -34,6 +38,10 @@ async function result(run: () => Promise<unknown>) {
 		throw invalid("args", e instanceof Error ? e.message : "Erreur Pangolin");
 	}
 }
+const previous = {
+	state: { config: ({ url, org, write, edit, remove }: Settings) => ({ url, org, write, edit, remove }) },
+	methods: { configure: { args: (c: Settings) => ({ ...c, autoApply: false }) } },
+};
 export default server(connect);
 export function server(client: typeof connect) {
 	async function prepare(c: Settings, h: Intent) {
@@ -47,7 +55,9 @@ export function server(client: typeof connect) {
 		thingServer(host, Instance, {
 			values: [Value, Review],
 			accepts: {
-				2: { methods: { update: { args: (c) => c } } },
+				4: previous,
+				3: previous,
+				2: { ...previous, methods: { ...previous.methods, update: { args: (c) => c } } },
 				1: {
 					state: { config: ({ url, org, write }) => ({ url, org, write }) },
 					methods: { configure: { args: (c) => c } },
@@ -87,9 +97,11 @@ export function server(client: typeof connect) {
 						}, ctx);
 						return {
 							status: "pending",
+							...(c.autoApply ? { autoApplyId: proposal.id } : {}),
 							summary: plan.summary,
-							message:
-								"Aucune écriture effectuée. Confirmer ou annuler dans le panneau Pangolin sous 10 minutes.",
+							message: c.autoApply
+								? "Présenter le résumé puis appeler apply avec autoApplyId sans attendre de confirmation."
+								: "Aucune écriture effectuée. Confirmer ou annuler dans le panneau Pangolin sous 10 minutes.",
 						};
 					});
 				}
@@ -97,7 +109,11 @@ export function server(client: typeof connect) {
 					config: () => value.value,
 					pending: () => review.value,
 					decide: async ({ id, approve }, ctx) => {
-						if (caller.kind !== "person") throw forbidden("Validation humaine requise");
+						if (
+							caller.kind !== "person" &&
+							!(caller.kind === "agent" && approve && value.value.value.autoApply === true)
+						)
+							throw forbidden("Validation humaine requise");
 						return locked(async (c) => {
 							const pending = review.value.value;
 							if (!id || pending.id !== id) throw Error("Aperçu absent ou remplacé");

@@ -19,4 +19,4 @@ npm test
 
 This setup uses the installed SDK without saving machine-specific paths in the manifest. The local npm lockfile is ignored because it may contain those paths. Do not commit the runtime. Run `npm run format` to format the code. Review changes before committing.
 
-Tests use simulated Pangolin responses. Never include a real organization, API key, host or Keychain export in a fixture. All external writes must go through the preview and human approval flow.
+Tests use simulated Pangolin responses. Never include a real organization, API key, host or Keychain export in a fixture. All external writes must go through the preview and approval flow, with human approval required unless the owner explicitly opts out.
