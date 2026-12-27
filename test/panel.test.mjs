@@ -7,8 +7,8 @@ import { createLanguage } from "@earendil-works/pi-roam/v1";
 import { JSDOM } from "jsdom";
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { messages } from "../messages.ts";
-import { fieldLabel, localSummary } from "../summary.ts";
+import { messages } from "../src/messages.ts";
+import { fieldLabel, localSummary } from "../src/summary.ts";
 
 test("Connexion persists autoApply across panel remounts", async (t) => {
 	const { window } = new JSDOM('<div id="root"></div>');
@@ -24,9 +24,9 @@ test("Connexion persists autoApply across panel remounts", async (t) => {
 		"esnext",
 		"--outDir",
 		dir,
-		"web.tsx",
+		"src/inventory.tsx",
 	]);
-	const source = readFileSync(`${dir}/web.js`, "utf8");
+	const source = readFileSync(`${dir}/inventory.js`, "utf8");
 	let locale = "fr";
 	const useMessages = () => ({
 		locale,

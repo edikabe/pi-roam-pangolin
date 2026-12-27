@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId, uuidv7 } from "@earendil-works/pi-roam/v1";
 import { kindServer } from "@earendil-works/pi-roam/v1/testing";
-import { api } from "../client.ts";
-import { Instance } from "../contract.ts";
-import { messages } from "../messages.ts";
-import { pangolinPlugin } from "../plugin.ts";
-import { server } from "../server.ts";
-import { localSummary } from "../summary.ts";
+import { api } from "../src/client.ts";
+import { Instance } from "../src/contract.ts";
+import { messages } from "../src/messages.ts";
+import { pangolinPlugin } from "../src/plugin.ts";
+import { server } from "../src/server.ts";
+import { localSummary } from "../src/summary.ts";
 
 const config = { url: "https://example.org/v1", org: "demo", write: false, publicWrite: true };
 const draft = {
@@ -191,7 +191,7 @@ it("applies one public preview via the agent only with owner auto-approval", asy
 
 it("registers the public creation verb under its callable Pi Roam name", async () => {
 	const { agentTool, toolOfAgent } = await import("@earendil-works/pi-roam/v1");
-	const { publicVerb } = await import("../worker.ts");
+	const { publicVerb } = await import("../src/worker.ts");
 	const name = agentTool(Instance.name, publicVerb);
 	assert.equal(name, "edikabe__pangolin__instance__create_public");
 	assert.equal(toolOfAgent(name)?.verb, publicVerb);

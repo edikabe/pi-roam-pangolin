@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { api, normalize, payload } from "../client.ts";
+import { api, normalize, payload } from "../src/client.ts";
 
 const c = { url: "https://example.org/v1", org: "demo", write: true };
 const h = { name: "Service", destination: "192.0.2.1", siteId: 1, port: 3000 };

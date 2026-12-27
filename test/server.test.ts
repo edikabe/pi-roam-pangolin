@@ -3,10 +3,10 @@ import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type SessionId, uuidv7 } from "@earendil-works/pi-roam/v1";
 import { type KindServer, kindServer } from "@earendil-works/pi-roam/v1/testing";
-import { api } from "../client.ts";
-import { Instance } from "../contract.ts";
-import { pangolinPlugin } from "../plugin.ts";
-import { server } from "../server.ts";
+import { api } from "../src/client.ts";
+import { Instance } from "../src/contract.ts";
+import { pangolinPlugin } from "../src/plugin.ts";
+import { server } from "../src/server.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { createLanguage, isChordError } from "@earendil-works/pi-roam/v1";
-import { api } from "../client.ts";
-import { messages } from "../messages.ts";
-import { localSummary } from "../summary.ts";
+import { api } from "../src/client.ts";
+import { messages } from "../src/messages.ts";
+import { localSummary } from "../src/summary.ts";
 
 const en = messages.in(undefined);
 const fr = messages.in(

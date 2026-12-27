@@ -3,10 +3,11 @@ import { it } from "node:test";
 import { BACKGROUND_CONTEXT as ctx, type IdOf, Pi, uuidv7, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { pageStandIns, standIn, standInValue } from "@earendil-works/pi-roam/v1/testing/page";
 import { componentOf, ErrorLine, useThing } from "@earendil-works/pi-roam/v1/web";
-import { Instance } from "../contract.ts";
-import { problem } from "../messages.ts";
-import { pangolinPlugin } from "../plugin.ts";
-import facet, { Inventory } from "../web.tsx";
+import { Instance } from "../src/contract.ts";
+import { Inventory } from "../src/inventory.tsx";
+import { problem } from "../src/messages.ts";
+import { pangolinPlugin } from "../src/plugin.ts";
+import facet from "../src/web.tsx";
 
 it("updates the open inventory and shared preview when the reader switches languages", async (t) => {
 	const workspace = uuidv7() as WorkspaceId;
