@@ -21,7 +21,17 @@ Ask: “Prepare a disabled public HTTPS resource called Demo at `demo.example.or
 
 **Pangolin 1.28.3 can briefly enable the empty resource.** The plugin sends no destination at creation. It disables the resource and checks HTTPS, identity, disabled state and the absence of targets before adding a disabled target. It reads both back. These calls are not atomic. After an error, inspect the resource and targets in Pangolin before retrying: partial objects may remain. No automatic deletion or retry.
 
-This is not a temporary share. Set access rules and any expiry in Pangolin before enabling **both** the target and the resource. No PIN, expiry, live connectivity or certificate check is provided.
+**This is not a temporary share.** Before enabling the target and resource, check sign-in options, sessions, connectivity, certificate and any expiry in Pangolin. The plugin does not activate the route or schedule expiry as part of provisioning or protection.
+
+## PIN, password and SSO assignments
+
+Enable access protection separately in **Connection** (off by default). This lets editors and their agents list organization usernames and roles. The organization key needs public resource list/read and the relevant `setResourcePincode`, `setResourcePassword`, `setResourceUsers` or `setResourceRoles` action. For SSO also allow listing the corresponding organization and resource members. Protected creation requires public creation permission too.
+
+- Ask “Prepare Demo with a random PIN” during creation (`create_public`, optional `protection`: `pin`, `password`, `users` or `roles`). For an existing **disabled public HTTPS** resource with its own policy, expand the row in **Public** or ask the agent to use `protect`. Active resources and shared policies are refused.
+- The Pi owner with panel admin rights must confirm the preview within ten minutes, **even in automatic mode**. Never type secrets in chat. Choose generation or enter a six-digit PIN or 12–100 character password in the owner panel. Generated secrets appear there once for up to 60 seconds. The plugin does not store them in previews or settings.
+- For enabled SSO, use `access_directory` and pass string `ids` for **one complete replacement list**. An empty list clears non-admin assignments in that list on existing resources only. Admin roles, the other list and other sign-in options are not removed. Roles are Pangolin roles, not external identity-provider groups.
+
+The plugin checks the resulting assignments or credential ID, not a live login. An unchanged credential ID is inconclusive. A PIN or password is not a second factor; other sign-in methods or existing sessions may still grant access. If verification fails, inspect Pangolin before retrying. Never assume a resource is accessible only to the selected users.
 
 ## Credentials and private TCP hosts
 
@@ -49,6 +59,6 @@ Ask your agent: “Disable the public Grafana resource” or “Delete the priva
 
 For each creation, edit or deletion, the plugin prepares a summary without writing to Pangolin. It shows the organization, target and changes (before → after). The agent receives the summary and the panel displays it. By default a human editor must **confirm** or **cancel** in the panel. Only one request per panel can be active, for 10 minutes. Expired requests cannot be executed. Changing the configuration cancels the pending request.
 
-In **Connection**, the owner with panel Admin access may enable **Run without human confirmation** (off by default). A preview is still generated before writing. The agent receives a single-use ID and can call `apply` without waiting for approval. The panel shows changes as you type without asking for a second confirmation. The deletion phrase remains mandatory in the panel. This grants no additional permissions but applies to **all permitted operations**, including permanent deletion. Agents are instructed to present the summary before calling `apply`; the server cannot verify that it has been read.
+In **Connection**, the owner with panel Admin access may enable **Run without human confirmation** (off by default). A preview is still generated before writing. The agent receives a single-use ID and can call `apply` without waiting for approval. The panel shows changes as you type without asking for a second confirmation. The deletion phrase remains mandatory in the panel. This grants no additional permissions but applies to permitted operations **except access protection**, including permanent deletion. Agents are instructed to present the summary before calling `apply`; the server cannot verify that it has been read.
 
 Before writing, the server rechecks the data and rejects stale previews. The check and the write are not an atomic transaction in Pangolin. Do not edit the same resource concurrently. Reads need no confirmation.

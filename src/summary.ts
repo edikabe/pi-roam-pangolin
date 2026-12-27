@@ -41,7 +41,17 @@ export function fieldLabel(t: Translate, field: string) {
 // Translate its fixed headings, never the data. The client JSON-quotes external values on description and
 // diff lines, so consume each quoted string as one opaque token before matching separators or booleans.
 const headings = ["editPrivate", "editPublic", "deletePrivate", "deletePublic"] as const;
-const single = ["publicHeading", "createTcp", "createWeb", "site", "address", "org"] as const;
+const single = [
+	"security",
+	"roleAccess",
+	"userAccess",
+	"publicHeading",
+	"createTcp",
+	"createWeb",
+	"site",
+	"address",
+	"org",
+] as const;
 const labels = new Map<string, TextKey>(([...fields, "webAddress"] as const).map((key) => [fr[key], key]));
 function localLine(t: Translate, line: string) {
 	for (const key of headings) if (line.startsWith(`${fr[key]} #`)) return t(key) + line.slice(fr[key].length);
@@ -49,7 +59,19 @@ function localLine(t: Translate, line: string) {
 		const prefix = `${fr[key]} : `;
 		if (line.startsWith(prefix)) return t("field", t(key), line.slice(prefix.length));
 	}
-	for (const key of ["publicNotice", "inheritance", "irreversible"] as const) if (line === fr[key]) return t(key);
+	for (const key of [
+		"setPin",
+		"setPassword",
+		"accessWarning",
+		"ssoWarning",
+		"newCredential",
+		"replaceCredential",
+		"protectedNotice",
+		"publicNotice",
+		"inheritance",
+		"irreversible",
+	] as const)
+		if (line === fr[key]) return t(key);
 	if (line.startsWith("TCP : ") && line.endsWith(fr.restrictions))
 		return `${t("field", "TCP", line.slice(6, -fr.restrictions.length))}${t("restrictions")}`;
 	return line.replace(

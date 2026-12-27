@@ -1,3 +1,15 @@
+## [0.4.0] - 2026-12-27
+
+### Added
+
+- Prepare a PIN, password or SSO user/role list for new or existing disabled public HTTPS resources. Separate opt-in, owner-only confirmation, one-time secret display and API read-back. No automatic activation or expiry.
+- Settings v5 and review v3 preserve existing permissions and pending proposals. Access protection starts disabled.
+
+### Ajouts
+
+- Préparation d’un PIN, d’un mot de passe ou d’une liste SSO d’utilisateurs ou de rôles sur les ressources publiques HTTPS désactivées, nouvelles ou existantes. Droit distinct, confirmation du propriétaire, affichage unique du secret et relecture API. Ni activation ni expiration automatique.
+- Les réglages v5 et les aperçus v3 conservent les permissions et propositions existantes. La protection des accès est désactivée par défaut.
+
 ## [0.3.1] - 2026-12-27
 
 ### Changed

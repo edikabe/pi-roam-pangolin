@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "edikabe.pangolin",
-	"version": "0.3.1",
+	"version": "0.4.0",
 	"title": "Pangolin",
-	"description": "Manage private resources and prepare disabled public HTTPS resources in Pangolin."
+	"description": "Manage private resources and prepare disabled public HTTPS resources with PIN, password or SSO assignments."
 }

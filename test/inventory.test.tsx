@@ -40,6 +40,10 @@ it("updates the open inventory and shared preview when the reader switches langu
 						return JSON.stringify([{ siteId: 12, name: "Nom", online: true, resourceCount: 12345 }]);
 					},
 					createPublic: async () => "",
+					protect: async () => "",
+					createProtected: async () => "",
+					authorize: async () => "",
+					directory: async () => "",
 					create: async () => "",
 					update: async () => "",
 					remove: async () => "",
@@ -75,4 +79,33 @@ it("updates the open inventory and shared preview when the reader switches langu
 	assert.ok(document.body.textContent?.includes(new Date(expires).toLocaleTimeString("fr")));
 	await user.click(await screen.findByText("Domaines"));
 	await screen.findByText("Clé absente ou inaccessible dans le trousseau macOS.");
+});
+
+it("switches language during private approval and clears manual entry", async (t) => {
+	const { Approval } = await import("../src/access-controls.tsx");
+	const page = await pageStandIns(
+		{
+			language: "en",
+			facets: [{ name: pangolinPlugin.name, facet }],
+			tree: { workspace: uuidv7() as WorkspaceId, kind: Pi.name, name: "Pi" },
+		},
+		ctx,
+	);
+	t.after(() => page.close(ctx));
+	const approvals: (string | undefined)[] = [];
+	page.render(<Approval method="pin" expired={false} confirm={(v) => approvals.push(v)} />);
+	const { user, screen } = page;
+	await screen.findByText("Generate a random secret");
+	await user.click(await screen.findByText("Confirm protection"));
+	assert.deepEqual(approvals, [undefined]);
+	await user.click(await screen.findByText("Enter a secret"));
+	const input = document.querySelector<HTMLInputElement>("[name=credential]");
+	assert.ok(input);
+	assert.equal(input.type, "password");
+	const example = "0".repeat(6);
+	await user.type(input, example);
+	page.behavior.setLanguage("fr");
+	await user.click(await screen.findByText("Confirmer la protection"));
+	assert.deepEqual(approvals, [undefined, example]);
+	assert.equal(document.querySelector("[name=credential]"), null);
 });

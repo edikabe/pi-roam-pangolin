@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
-import type { Change, Draft, PublicDraft, Removal, Settings } from "./contract.ts";
+import { accessApi, secretFor } from "./access.ts";
+import type { Change, Draft, PublicDraft, Removal, SecurityRequest, Settings } from "./contract.ts";
 import { fr, problem } from "./messages.ts";
 export function normalize(c: Settings) {
 	const u = new URL(c.url.trim());
@@ -16,6 +17,8 @@ export function normalize(c: Settings) {
 	return { ...c, url: u.href.replace(/\/$/, "") };
 }
 const groups = {
+	users: ["users", "users", "id username"],
+	roles: ["roles", "roles", "roleId name isAdmin"],
 	domains: ["domains", "domains", "domainId baseDomain verified failed"],
 	sites: ["sites", "sites", "siteId niceId name online status type resourceCount"],
 	private: [
@@ -126,6 +129,10 @@ export function api(settings: Settings, key: string, send = fetch) {
 		return j.data;
 	}
 	async function list(kind: string) {
+		if (kind === "users" || kind === "roles") throw problem("invalidList");
+		return inventory(kind);
+	}
+	async function inventory(kind: string, auth = false) {
 		if (!Object.hasOwn(groups, kind)) throw problem("invalidList");
 		const [path, field, keys] = groups[kind as keyof typeof groups];
 		const rows: Row[] = [];
@@ -141,13 +148,13 @@ export function api(settings: Settings, key: string, send = fetch) {
 				(kind === "domains" ? Number(pg.offset) !== offset : Number(pg.page) !== page)
 			)
 				throw problem("pagination");
-			rows.push(...items.map((r: Row) => select(r, keys)));
+			rows.push(...items.map((r: Row) => select(r, auth ? `${keys} pincodeId passwordId sso` : keys)));
 			if (rows.length >= pg.total) return rows;
 			if (!items.length) break;
 		}
 		throw problem("incomplete");
 	}
-	async function createPublic(h: PublicDraft) {
+	async function createPublic(h: PublicDraft, notice: string = fr.publicNotice) {
 		if (!c.publicWrite) throw problem("notAllowed");
 		const ip = validate(h);
 		const hostname = h.hostname.trim().toLowerCase();
@@ -194,7 +201,7 @@ export function api(settings: Settings, key: string, send = fetch) {
 				`${fr.publicHeading} : ${show(name)}`,
 				`${fr.site} : ${show(site.name)} (#${h.siteId})`,
 				`${fr.address} : https://${hostname} → ${h.scheme}://${address}:${h.port}`,
-				fr.publicNotice,
+				notice,
 			],
 			{ resource, target },
 			async () => {
@@ -420,5 +427,35 @@ export function api(settings: Settings, key: string, send = fetch) {
 			},
 		);
 	}
-	return { list, create, createPublic, update, remove };
+	const access = accessApi(c, { request, inventory: () => inventory("public", true), directory: inventory });
+	async function security(h: SecurityRequest) {
+		if (!c.access) throw problem("notAllowed");
+		if (!("draft" in h)) return access.prepare(h);
+		const base = await createPublic(h.draft, fr.protectedNotice);
+		const initial = await access.initial(h);
+		return {
+			summary: [base.summary, ...initial.lines].join("\n"),
+			snapshot: JSON.stringify([base.snapshot, h.method, initial.selected]),
+			execute: async (secret?: string) => {
+				if ((h.method === "pin" || h.method === "password") && !secret) throw problem("invalidSecret");
+				secretFor(h.method, secret);
+				const resource = await base.execute();
+				try {
+					const prepared = await access.prepare(
+						{
+							id: resource.resourceId,
+							expectedName: resource.name,
+							method: h.method,
+							ids: h.ids,
+						},
+						{ host: resource.fullDomain, selected: initial.selected },
+					);
+					return await prepared.execute(secret);
+				} catch {
+					throw problem("accessFailed");
+				}
+			},
+		};
+	}
+	return { list, create, createPublic, update, remove, security, directory: access.directory };
 }

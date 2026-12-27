@@ -1,5 +1,6 @@
 import {
 	admin,
+	arr,
 	bool,
 	editor,
 	type IdOf,
@@ -7,9 +8,11 @@ import {
 	method,
 	nul,
 	obj,
+	oneOf,
 	opt,
 	type Static,
 	str,
+	union,
 } from "@earendil-works/pi-roam/v1";
 import { messages } from "./messages.ts";
 import { pangolinPlugin as p } from "./plugin.ts";
@@ -20,7 +23,9 @@ const permissions = { ...base, edit: opt(bool()), remove: opt(bool()) };
 const PreviousConfig = obj(permissions);
 const options = { ...permissions, autoApply: opt(bool()) };
 const ConfigV5 = obj(options);
-export const Config = obj({ ...options, publicWrite: opt(bool()) });
+const v6Settings = { ...options, publicWrite: opt(bool()) };
+const ConfigV6 = obj(v6Settings);
+export const Config = obj({ ...v6Settings, access: opt(bool()) });
 export type Settings = Static<typeof Config>;
 export const fields = {
 	name: str({ min: 1, max: 255 }),
@@ -95,7 +100,21 @@ const reviewFields = {
 	remove: opt(Remove),
 };
 const ProposalV4 = obj(reviewFields);
-export const Proposal = obj({ ...reviewFields, createPublic: opt(PublicHost) });
+const proposalFields = { ...reviewFields, createPublic: opt(PublicHost) };
+const ProposalV6 = obj(proposalFields);
+
+export const protectionFields = {
+	id: target.id,
+	expectedName: target.expectedName,
+	method: oneOf("pin", "password", "users", "roles"),
+	ids: opt(arr(str({ min: 1, max: 255 }), { max: 200 })),
+};
+const Protect = obj(protectionFields);
+const NewProtected = obj({ draft: PublicHost, method: protectionFields.method, ids: protectionFields.ids });
+const Security = union([Protect, NewProtected]);
+export type Protection = Static<typeof Protect>;
+export type SecurityRequest = Static<typeof Security>;
+export const Proposal = obj({ ...proposalFields, security: opt(Security) });
 export type Pending = Static<typeof Proposal>;
 const V4 = V3.evolve(
 	(e) =>
@@ -106,14 +125,31 @@ const V4 = V3.evolve(
 	{ atLeast: { review: editor } },
 );
 const V5 = V4.evolve((e) => e.state("config", ConfigV5).args("configure", ConfigV5));
-export const Instance = V5.evolve(
+const V6 = V5.evolve(
+	(e) =>
+		e
+			.state("config", ConfigV6)
+			.args("configure", ConfigV6)
+			.state("pending", ProposalV6)
+			.addMethod("createPublic", PublicHost, str())
+			.addTick("publish", { label: messages.message("publicCreation"), gives: ["read", "createPublic"] }),
+	{ atLeast: { publish: editor } },
+);
+export const Instance = V6.evolve(
 	(e) =>
 		e
 			.state("config", Config)
 			.args("configure", Config)
 			.state("pending", Proposal)
-			.addMethod("createPublic", PublicHost, str())
-			.addTick("publish", { label: messages.message("publicCreation"), gives: ["read", "createPublic"] }),
-	{ atLeast: { publish: editor } },
+			.addMethod("protect", Protect, str())
+			.addMethod("createProtected", NewProtected, str())
+			.addMethod("directory", obj({ kind: oneOf("users", "roles") }), str())
+			.addMethod("authorize", obj({ id: str(), secret: opt(str({ min: 1, max: 100 })) }), str())
+			.addTick("security", {
+				label: messages.message("security"),
+				gives: ["read", "protect", "createProtected", "directory"],
+			})
+			.addTick("approveSecurity", { label: messages.message("confirmSecurity"), gives: ["review", "authorize"] }),
+	{ atLeast: { security: editor, approveSecurity: admin } },
 );
 export const InstanceId = str<IdOf<typeof Instance>>();

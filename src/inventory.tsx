@@ -8,7 +8,8 @@ import {
 	useMessages,
 	useMessageText,
 } from "@earendil-works/pi-roam/v1/web";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AccessControls, Approval } from "./access-controls.tsx";
 import type { Change, Instance, Settings } from "./contract.ts";
 import { messages, type TextKey } from "./messages.ts";
 import { fieldLabel, localSummary } from "./summary.ts";
@@ -19,7 +20,7 @@ export function Screen({ held }: ThingViewProps<typeof Instance, ["config", "pen
 }
 export function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pending"]>, "held">) {
 	const { config } = held.data;
-	const { setup, read, manage, review } = held.can;
+	const { setup, read, manage, review, security, approveSecurity } = held.can;
 	const { t, locale } = useMessages(messages);
 	const number = new Intl.NumberFormat(locale ?? "en");
 	const { pending } = held.data;
@@ -65,7 +66,26 @@ export function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["confi
 
 	const [rows, setRows] = useState<Record<string, unknown>[] | null>(null);
 	const [kind, setKind] = useState<"sites" | "domains" | "private" | "public">("sites");
-	const [notice, setNotice] = useState<{ status?: "applied" | "cancelled"; summary?: string }>({});
+	const [notice, setNotice] = useState<{ status?: "accessDone" | "applied" | "cancelled"; summary?: string }>({});
+	const [generated, reveal] = useState<string>();
+	useEffect(() => {
+		if (!generated) return;
+		const timeout = window.setTimeout(() => reveal(undefined), 60000);
+		return () => window.clearTimeout(timeout);
+	}, [generated]);
+	function authorize(secret?: string) {
+		if (!approveSecurity) return;
+		setNotice({});
+		reveal(undefined);
+		run(async (ctx) => {
+			const response = JSON.parse(
+				await approveSecurity.authorize({ id: pending.id, ...(secret !== undefined ? { secret } : {}) }, ctx),
+			);
+			reveal(response.generated);
+			setNotice({ status: "accessDone" });
+			setRows(null);
+		});
+	}
 	function save(change: Change, confirm?: string) {
 		if (!manage || !read) return;
 		setNotice({});
@@ -104,6 +124,7 @@ export function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["confi
 				{[
 					config.write && t("privateCreation"),
 					config.publicWrite && t("publicCreation"),
+					config.access && t("security"),
 					config.edit && t("editing"),
 					config.remove && t("deletion"),
 				]
@@ -121,14 +142,35 @@ export function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["confi
 					<button type="button" onClick={() => decide(false)}>
 						{t("cancel")}
 					</button>{" "}
-					<button type="button" disabled={pending.expires <= Date.now()} onClick={() => decide(true)}>
-						{pending.remove
-							? t("confirmRemove")
-							: pending.create || pending.createPublic
-								? t("confirmCreate")
-								: t("confirmEdit")}
-					</button>
+					{pending.security ? (
+						<>
+							<p>{t("ownerOnly")}</p>
+							{approveSecurity && (
+								<Approval
+									confirm={authorize}
+									method={pending.security.method}
+									expired={pending.expires <= Date.now()}
+								/>
+							)}
+						</>
+					) : (
+						<button type="button" disabled={pending.expires <= Date.now()} onClick={() => decide(true)}>
+							{pending.remove
+								? t("confirmRemove")
+								: pending.create || pending.createPublic
+									? t("confirmCreate")
+									: t("confirmEdit")}
+						</button>
+					)}
 				</fieldset>
+			)}
+			{generated && (
+				<div>
+					{t("onceAccess")} <code>{generated}</code>{" "}
+					<button type="button" onClick={() => reveal(undefined)}>
+						{t("hideAccess")}
+					</button>
+				</div>
 			)}
 			<output style={{ whiteSpace: "pre-wrap" }}>
 				{notice.status && t(notice.status)}
@@ -150,6 +192,7 @@ export function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["confi
 								org: String(f.get("org")).trim(),
 								write: f.has("write"),
 								publicWrite: f.has("publicWrite"),
+								access: f.has("access"),
 								edit: f.has("edit"),
 								remove: f.has("remove"),
 								autoApply: f.has("autoApply"),
@@ -172,6 +215,9 @@ export function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["confi
 						</label>
 						<label>
 							<input name="publicWrite" type="checkbox" defaultChecked={config.publicWrite} /> {t("allowPublic")}
+						</label>
+						<label>
+							<input name="access" type="checkbox" defaultChecked={config.access} /> {t("allowAccess")}
 						</label>
 						<label>
 							<input name="write" type="checkbox" defaultChecked={config.write} /> {t("allowCreate")}
@@ -203,6 +249,7 @@ export function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["confi
 									["org", "org"],
 									["write", "privateCreation"],
 									["publicWrite", "publicCreation"],
+									["access", "security"],
 									["edit", "editing"],
 									["remove", "deletion"],
 									["autoApply", "autoPermission"],
@@ -322,6 +369,21 @@ export function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["confi
 												: String(v ?? "—")}
 									</div>
 								))}
+								{kind === "public" &&
+									r.enabled === false &&
+									r.ssl === true &&
+									r.mode === "http" &&
+									config.access &&
+									security && (
+										<AccessControls
+											security={security}
+											id={Number(r.resourceId)}
+											name={String(r.name)}
+											run={run}
+											ready={() => top.current?.scrollIntoView?.({ block: "start" })}
+											disabled={action.pending || !!pending.id}
+										/>
+									)}
 								{manage && (config.edit || config.remove) && (kind === "private" || kind === "public") && (
 									<Controls
 										row={r}

@@ -25,6 +25,17 @@ function fixture(fault = "") {
 	const calls: string[] = [];
 	const bodies: unknown[] = [];
 	let attached = false;
+	let protectedResource = false;
+	const state = {
+		...resource,
+		orgId: "demo",
+		resourceId: 42,
+		fullDomain: draft.hostname,
+		ssl: true,
+		enabled: false,
+		resourcePolicyId: null,
+		defaultResourcePolicyId: 7,
+	};
 	let verified = true;
 	const send: typeof fetch = async (input, init) => {
 		const url = new URL(String(input));
@@ -40,6 +51,20 @@ function fixture(fault = "") {
 			]);
 		if (route === "/v1/org/demo/private-resources")
 			return page("siteResources", fault === "private" ? [{ fullDomain: draft.hostname }] : []);
+		if (route === "/v1/org/demo/public-resources" && attached)
+			return page("resources", [
+				{ ...state, sso: true, passwordId: null, pincodeId: calls.includes(`POST ${path}/pincode`) ? 8 : null },
+			]);
+		if (route === "/v1/org/demo/users") return page("users", [{ id: "one", username: "Ann" }]);
+		if (route === `${path}/users` && init?.method === "GET")
+			return reply({ users: protectedResource || fault === "assigned" ? [{ userId: "one", username: "Ann" }] : [] });
+		if (route === `${path}/pincode` || route === `${path}/users`) {
+			assert.equal(attached, true);
+			assert.equal(init?.method, "POST");
+			protectedResource = true;
+			calls.push(`POST ${route}`);
+			return reply({});
+		}
 		if (route === "/v1/org/demo/public-resources")
 			return page(
 				"resources",
@@ -51,7 +76,7 @@ function fixture(fault = "") {
 			);
 		calls.push(`${init?.method} ${route}`);
 		if (init?.body) bodies.push(JSON.parse(String(init.body)));
-		const row = { ...resource, orgId: "demo", resourceId: 42, fullDomain: draft.hostname, ssl: true, enabled: false };
+		const row = state;
 		const dest = { ...target, resourceId: 42, targetId: 17, authToken: "not-for-output" };
 		if (route === "/v1/org/demo/public-resource")
 			return reply({ ...row, enabled: true, orgId: fault === "org" ? "other" : "demo" });
@@ -195,4 +220,44 @@ it("registers the public creation verb under its callable Pi Roam name", async (
 	const name = agentTool(Instance.name, publicVerb);
 	assert.equal(name, "edikabe__pangolin__instance__create_public");
 	assert.equal(toolOfAgent(name)?.verb, publicVerb);
+});
+for (const method of ["pin", "users"] as const)
+	it(`creates disabled before adding ${method} in one owner-confirmed plan`, async (t) => {
+		const f = fixture();
+		const k = await kindServer(
+			{ name: pangolinPlugin.name, root: process.cwd(), server: server(async (c) => api(c, "dummy", f.send)) },
+			Instance,
+			context,
+		);
+		t.after(() => k.close());
+		const owner = await k.person("Owner");
+		await k.things.setOwner({ person: owner.person, owner: true }, context);
+		const panel = await k.thingIn(k.pi);
+		await k.holding(owner, k.pi, panel, async (r, x) => {
+			const request = { draft, method, ...(method === "users" ? { ids: ["one"] } : {}) };
+			await r.configure!({ ...config, access: true, publicWrite: false }, x);
+			await assert.rejects(r.createProtected!(request, x));
+			await r.configure!({ ...config, access: true, autoApply: true }, x);
+			const preview = JSON.parse(await r.createProtected!(request, x));
+			assert.equal(preview.autoApplyId, undefined);
+			assert.equal(f.calls.length, 0);
+			const summary = localSummary(messages.in(undefined), preview.summary);
+			assert.match(summary, /disabled before protection/);
+			assert.match(summary, method === "pin" ? /six-digit PIN/ : /Ann/);
+			assert.doesNotMatch(summary, /No PIN/);
+			const result = JSON.parse(await r.authorize!({ id: r.pending!.value.id }, x));
+			assert.equal(result.status, "protected");
+			assert.equal(typeof result.generated, method === "pin" ? "string" : "undefined");
+			assert.equal(f.calls.at(-2), `POST ${path}/${method === "pin" ? "pincode" : "users"}`);
+		});
+	});
+it("does not replace unexpected initial assignments after creation", async () => {
+	const f = fixture("assigned");
+	const client = api({ ...config, access: true }, "dummy", f.send);
+	const p = await client.security({ draft, method: "users", ids: ["one"] });
+	await assert.rejects(p.execute());
+	assert.equal(
+		f.calls.some((c) => c.endsWith("/users")),
+		false,
+	);
 });

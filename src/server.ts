@@ -3,30 +3,32 @@ import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { callerKeyOf, defineFacet, invalid, isChordError } from "@earendil-works/pi-roam/v1";
 import { OwnerAccess, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { secretFor } from "./access.ts";
 import { api, normalize } from "./client.ts";
 import { Config, Instance, type Pending, Proposal, type Settings } from "./contract.ts";
 import { problem } from "./messages.ts";
 import { pangolinPlugin as p } from "./plugin.ts";
 
 const Value = p.thingValue(Instance, "settings", {
-	version: 4,
+	version: 5,
 	migrate: (old, from) => ({
 		...(old as Settings),
 		...(from === 1 ? { edit: false, remove: false } : {}),
 		...(from < 3 ? { autoApply: false } : {}),
-		publicWrite: false,
+		...(from < 4 ? { publicWrite: false } : {}),
+		access: false,
 	}),
 	schema: Config,
-	empty: { url: "", org: "", write: false, publicWrite: false, autoApply: false },
+	empty: { url: "", org: "", write: false, access: false, publicWrite: false, autoApply: false },
 });
 const empty: Pending = { id: "", summary: "", expires: 0, snapshot: "" };
 const Review = p.thingValue(Instance, "review", {
-	version: 2,
+	version: 3,
 	migrate: (old) => old as Pending,
 	schema: Proposal,
 	empty,
 });
-type Intent = Pick<Pending, "createPublic" | "create" | "update" | "remove">;
+type Intent = Pick<Pending, "security" | "createPublic" | "create" | "update" | "remove">;
 async function connect(c: Settings) {
 	if (!c.url) throw problem("configureFirst");
 	const { stdout } = await promisify(execFile)(
@@ -63,6 +65,7 @@ const previous = {
 export default server(connect);
 export function server(client: typeof connect) {
 	async function prepare(c: Settings, h: Intent) {
+		if (h.security && c.access) return (await client(c)).security(h.security);
 		if (h.createPublic && c.publicWrite) return (await client(c)).createPublic(h.createPublic);
 		if (h.create && c.write) return (await client(c)).create(h.create);
 		if (h.update && c.edit) return (await client(c)).update(h.update);
@@ -74,6 +77,10 @@ export function server(client: typeof connect) {
 		thingServer(host, Instance, {
 			values: [Value, Review],
 			accepts: {
+				6: {
+					state: { config: ({ access: _, ...c }) => c, pending: ({ security: _, ...p }) => p },
+					methods: { configure: { args: (c) => ({ ...c, access: false }) } },
+				},
 				5: {
 					state: {
 						pending: oldPending,
@@ -113,6 +120,23 @@ export function server(client: typeof connect) {
 						}
 					});
 				}
+				async function consume(id: string, ctx: Context) {
+					await review.update((current) => {
+						if (current.id !== id) throw problem("replaced");
+						return empty;
+					}, ctx);
+				}
+				async function recheck(c: Settings, pending: Pending) {
+					if (pending.expires <= Date.now()) throw problem("expired");
+					const next = await prepare(c, pending);
+					if (
+						next.summary !== pending.summary ||
+						next.snapshot !== pending.snapshot ||
+						pending.expires <= Date.now()
+					)
+						throw problem("stale");
+					return next;
+				}
 				function propose(h: Intent, ctx: Context) {
 					return locked(async (c) => {
 						const plan = await prepare(c, h);
@@ -129,17 +153,46 @@ export function server(client: typeof connect) {
 						}, ctx);
 						return {
 							status: "pending",
-							...(c.autoApply ? { autoApplyId: proposal.id } : {}),
+							...(c.autoApply && !h.security ? { autoApplyId: proposal.id } : {}),
 							summary: plan.summary,
-							message: c.autoApply
-								? "Présenter le résumé puis appeler apply avec autoApplyId sans attendre de confirmation."
-								: "Aucune écriture effectuée. Confirmer ou annuler dans le panneau Pangolin sous 10 minutes.",
+							message: h.security
+								? "Confirmation du propriétaire obligatoire dans le panneau. Ne pas demander de secret dans le chat."
+								: c.autoApply
+									? "Présenter le résumé puis appeler apply avec autoApplyId sans attendre de confirmation."
+									: "Aucune écriture effectuée. Confirmer ou annuler dans le panneau Pangolin sous 10 minutes.",
 						};
 					});
 				}
 				return {
 					config: () => value.value,
 					pending: () => review.value,
+					protect: (security, ctx) => propose({ security }, ctx),
+					createProtected: (security, ctx) => propose({ security }, ctx),
+					directory: ({ kind }) =>
+						result(async () => {
+							const c = value.value.value;
+							if (!c.access) throw problem("notAllowed");
+							return (await client(c)).directory(kind);
+						}),
+					authorize: async ({ id, secret }, ctx) => {
+						if (
+							caller.kind !== "person" ||
+							!(await ctx.get(OwnerAccess, { callerKey: callerKeyOf(caller) })).owner.value
+						)
+							throw problem("ownerOnly", true);
+						return locked(async (c) => {
+							const pending = review.value.value;
+							if (!id || pending.id !== id || !pending.security) throw problem("missingPreview");
+							const credential = secretFor(pending.security.method, secret);
+							await consume(id, ctx);
+							const next = await recheck(c, pending);
+							await next.execute(credential);
+							return {
+								status: "protected",
+								...(secret === undefined && credential ? { generated: credential } : {}),
+							};
+						});
+					},
 					decide: async ({ id, approve }, ctx) => {
 						if (
 							caller.kind !== "person" &&
@@ -149,19 +202,10 @@ export function server(client: typeof connect) {
 						return locked(async (c) => {
 							const pending = review.value.value;
 							if (!id || pending.id !== id) throw problem("missingPreview");
-							await review.update((current) => {
-								if (current.id !== id) throw problem("replaced");
-								return empty;
-							}, ctx);
+							if (approve && pending.security) throw problem("ownerOnly", true);
+							await consume(id, ctx);
 							if (!approve) return { status: "cancelled" };
-							if (pending.expires <= Date.now()) throw problem("expired");
-							const next = await prepare(c, pending);
-							if (
-								next.summary !== pending.summary ||
-								next.snapshot !== pending.snapshot ||
-								pending.expires <= Date.now()
-							)
-								throw problem("stale");
+							const next = await recheck(c, pending);
 							return next.execute();
 						});
 					},

@@ -2,6 +2,38 @@ import { forbidden, invalid } from "@earendil-works/pi-roam/v1";
 import { pangolinPlugin as p } from "./plugin.ts";
 
 const en = {
+	security: "Access protection",
+	confirmSecurity: "Confirm protection",
+	allowAccess:
+		"Allow access proposals and listing organization usernames and roles. Only the owner can apply them, even in automatic mode.",
+	setPin: "Set a six-digit PIN",
+	setPassword: "Set a password",
+	newCredential: "Adds a sign-in method.",
+	replaceCredential: "Replaces the current secret. Existing sessions may remain valid.",
+	accessWarning: "Other sign-in methods remain available. This is not a second factor. The resource stays disabled.",
+	ssoWarning:
+		"Only this SSO list is replaced. Admins, the other list and other sign-in methods retain access. The resource stays disabled.",
+	roleAccess: "SSO roles",
+	userAccess: "Direct SSO users",
+	invalidSelection: "Check the SSO status, membership and unique non-admin IDs.",
+	invalidSecret: "Use six digits for a PIN or 12–100 characters for a password.",
+	unsafeRoles: "Cannot verify a single administrator role. No role changes are allowed.",
+	unsafePolicy: "Cannot verify a dedicated resource policy. Shared policies are not supported.",
+	disabledOnly: "Select a disabled public HTTPS resource with its exact name.",
+	accessFailed: "Protection not confirmed. Inspect the resource in Pangolin before enabling or retrying.",
+	ownerOnly: "The Pi owner must confirm here. Do not send secrets in chat.",
+	generateAccess: "Generate a random secret",
+	customAccess: "Enter a secret",
+	onceAccess: "Save this secret now. It disappears after 60 seconds and cannot be retrieved.",
+	hideAccess: "Dismiss secret",
+	prepareAccess: "Preview protection",
+	loadMembers: "Choose members",
+	selectMembers:
+		"Select the entire replacement list. An empty selection removes all non-admin assignments in this list.",
+	protectedNotice:
+		"The empty resource may briefly be enabled. Both resource and target are disabled before protection. No expiry.",
+	accessDone:
+		"Protection recorded. The resource stays disabled. Verify the sign-in options in Pangolin before activation.",
 	publicDenied:
 		"Pangolin HTTP 403: insufficient permission. Check for a partially created resource and its targets before retrying.",
 	publicLimited: "Pangolin HTTP 429: wait, then check the resource and targets before retrying.",
@@ -42,7 +74,7 @@ const en = {
 	allowRemove: "Allow deleting private and public resources",
 	autoApply: "Run without human confirmation",
 	autoWarning:
-		"After the preview, agents can apply permitted changes without your approval, including permanent deletions if allowed. The panel will no longer ask for a second confirmation.",
+		"After the preview, agents can apply permitted changes without your approval, including permanent deletions if allowed. Access protection always requires owner confirmation.",
 	permissions: "These permissions apply to panel editors and their agents.",
 	previewConfig: "Review configuration",
 	configSummary: "Configuration summary",
@@ -173,6 +205,40 @@ const en = {
 	field: (label: string, value: string) => `${label}: ${value}`,
 };
 export const fr = {
+	unsafeRoles: "Impossible de vérifier un rôle administrateur unique. Modification des rôles refusée.",
+	security: "Protection des accès",
+	confirmSecurity: "Confirmer la protection",
+	allowAccess:
+		"Autoriser les propositions de protection et la liste des identifiants et rôles de l’organisation. Seul le propriétaire peut les appliquer, même en mode automatique.",
+	setPin: "Configurer un PIN à six chiffres",
+	setPassword: "Configurer un mot de passe",
+	newCredential: "Ajoute un mode de connexion.",
+	replaceCredential: "Remplace le secret actuel. Les sessions existantes peuvent rester valides.",
+	accessWarning:
+		"Les autres modes de connexion restent disponibles. Ce n’est pas un second facteur. La ressource reste désactivée.",
+	ssoWarning:
+		"Seule cette liste SSO est remplacée. Les administrateurs, l’autre liste et les autres modes de connexion conservent leurs accès. La ressource reste désactivée.",
+	roleAccess: "Rôles SSO",
+	userAccess: "Utilisateurs SSO directs",
+	invalidSelection: "Vérifier le SSO et les identifiants uniques de l’organisation, hors rôles administrateurs.",
+	invalidSecret: "Utilisez six chiffres pour un PIN ou 12 à 100 caractères pour un mot de passe.",
+	unsafePolicy:
+		"Impossible de vérifier une politique propre à la ressource. Les politiques partagées ne sont pas prises en charge.",
+	disabledOnly: "Sélectionner une ressource publique HTTPS désactivée avec son nom exact.",
+	accessFailed: "Protection non confirmée. Vérifier la ressource dans Pangolin avant activation ou nouvel essai.",
+	ownerOnly: "Le propriétaire de Pi doit confirmer ici. Ne transmettez aucun secret dans le chat.",
+	generateAccess: "Générer un secret aléatoire",
+	customAccess: "Saisir un secret",
+	onceAccess: "Enregistrez ce secret maintenant. Il disparaîtra dans 60 secondes et ne sera plus consultable.",
+	hideAccess: "Masquer le secret",
+	prepareAccess: "Prévisualiser la protection",
+	loadMembers: "Choisir les membres",
+	selectMembers:
+		"Sélectionnez la nouvelle liste complète. Une sélection vide supprime toutes les attributions non administratrices de cette liste.",
+	protectedNotice:
+		"La ressource vide peut être brièvement active. Ressource et cible sont désactivées avant la protection. Aucune expiration.",
+	accessDone:
+		"Protection enregistrée. La ressource reste désactivée. Vérifiez les modes de connexion dans Pangolin avant activation.",
 	publicDenied:
 		"Pangolin HTTP 403 : droits insuffisants. Vérifier la ressource et ses cibles dans Pangolin avant tout nouvel essai.",
 	publicLimited: "Pangolin HTTP 429 : attendre, puis vérifier la ressource et ses cibles avant tout nouvel essai.",
@@ -213,7 +279,7 @@ export const fr = {
 	allowRemove: "Autoriser la suppression des ressources privées et publiques",
 	autoApply: "Exécuter sans confirmation humaine",
 	autoWarning:
-		"Après le résumé, les agents peuvent appliquer les opérations autorisées sans votre accord, y compris les suppressions définitives si elles sont permises. Le panneau ne demande plus de seconde validation.",
+		"Après le résumé, les agents peuvent appliquer les opérations autorisées sans votre accord, y compris les suppressions définitives si elles sont permises. La protection des accès exige toujours la confirmation du propriétaire.",
 	permissions: "Ces droits s’appliquent aux éditeurs du panneau et à leurs agents.",
 	previewConfig: "Voir le résumé et valider la configuration",
 	configSummary: "Résumé de la configuration",
