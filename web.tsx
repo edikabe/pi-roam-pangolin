@@ -1,9 +1,19 @@
 import { Button, Stack } from "@earendil-works/elanor-react";
-import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { AddIcon, ErrorLine, type ThingViewProps, thingPage, useAction } from "@earendil-works/pi-roam/v1/web";
+import { type Context, defineFacet, Translations } from "@earendil-works/pi-roam/v1";
+import {
+	AddIcon,
+	ErrorLine,
+	messageOf,
+	type ThingViewProps,
+	thingPage,
+	useAction,
+	useMessages,
+	useMessageText,
+} from "@earendil-works/pi-roam/v1/web";
 import { useRef, useState } from "react";
 import { type Change, Instance, type Settings, View } from "./contract.ts";
-import { messages } from "./messages.ts";
+import { messages, type TextKey } from "./messages.ts";
+import { fieldLabel, localSummary } from "./summary.ts";
 export default defineFacet((_host, self) => {
 	thingPage(self, Instance, {
 		title: messages.message("title"),
@@ -18,12 +28,28 @@ function Screen({ held }: ThingViewProps<typeof Instance, ["config", "pending"]>
 	const { config } = held.data;
 	return <Inventory key={JSON.stringify(config)} held={held} />;
 }
-function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pending"]>, "held">) {
+export function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pending"]>, "held">) {
 	const { config } = held.data;
 	const { setup, read, manage, review } = held.can;
+	const { t, locale } = useMessages(messages);
+	const number = new Intl.NumberFormat(locale ?? "en");
 	const { pending } = held.data;
 	const top = useRef<HTMLDivElement>(null);
 	const action = useAction(held);
+	const text = useMessageText();
+	const [refusal, setRefusal] = useState<ReturnType<typeof messageOf>>(undefined);
+	// useAction keeps the already rendered text. Retain the native message too for live language changes.
+	function run(call: (ctx: Context) => Promise<void>) {
+		return action.run(async (ctx) => {
+			setRefusal(undefined);
+			try {
+				await call(ctx);
+			} catch (error) {
+				setRefusal(messageOf(error));
+				throw error;
+			}
+		});
+	}
 	const configButton = {
 		display: "block",
 		boxSizing: "border-box",
@@ -47,22 +73,22 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 		opacity: action.pending ? 0.65 : 1,
 	} as const;
 	const [connection, setConnection] = useState<Settings | null>(null);
+
 	const [rows, setRows] = useState<Record<string, unknown>[] | null>(null);
-	const [title, setTitle] = useState("");
-	const [kind, setKind] = useState("");
-	const [notice, setNotice] = useState("");
+	const [kind, setKind] = useState<"sites" | "domains" | "private" | "public">("sites");
+	const [notice, setNotice] = useState<{ status?: "applied" | "cancelled"; summary?: string }>({});
 	function save(change: Change, confirm?: string) {
 		if (!manage || !read) return;
-		setNotice("");
-		action.run(async (ctx) => {
+		setNotice({});
+		run(async (ctx) => {
 			const proposal = JSON.parse(
 				confirm === undefined ? await manage.update(change, ctx) : await manage.remove({ ...change, confirm }, ctx),
 			);
 			top.current?.scrollIntoView({ block: "start" });
 			if (config.autoApply && proposal.autoApplyId && review) {
-				setNotice(proposal.summary);
+				setNotice({ summary: proposal.summary });
 				await review.decide({ id: proposal.autoApplyId, approve: true }, ctx);
-				setNotice(`Changement appliqué dans Pangolin.\n${proposal.summary}`);
+				setNotice({ status: "applied", summary: proposal.summary });
 				setRows(null);
 				setRows(JSON.parse(await read.list({ kind }, ctx)));
 			}
@@ -70,13 +96,13 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 	}
 	function decide(approve: boolean) {
 		if (!review) return;
-		setNotice("");
-		action.run(async (ctx) => {
+		setNotice({});
+		run(async (ctx) => {
 			await review.decide({ id: pending.id, approve }, ctx);
-			setNotice(approve ? "Changement appliqué dans Pangolin." : "Demande annulée. Aucune écriture effectuée.");
+			setNotice({ status: approve ? "applied" : "cancelled" });
 			if (approve) {
 				setRows(null);
-				if (kind && read) setRows(JSON.parse(await read.list({ kind }, ctx)));
+				if (rows && read) setRows(JSON.parse(await read.list({ kind }, ctx)));
 			}
 		});
 	}
@@ -85,37 +111,35 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 		<Stack gap="small">
 			<div ref={top} />
 			<strong>
-				{config.org || "Nouvelle instance"} ·{" "}
-				{[config.write && "Création privée", config.edit && "Modification", config.remove && "Suppression"]
+				{config.org || t("newInstance")} ·{" "}
+				{[config.write && t("privateCreation"), config.edit && t("editing"), config.remove && t("deletion")]
 					.filter(Boolean)
-					.join(" · ") || "Lecture seule"}
+					.join(" · ") || t("readOnly")}
 			</strong>
-			{config.autoApply && <strong>Exécution sans confirmation humaine activée</strong>}
+			{config.autoApply && <strong>{t("autoActive")}</strong>}
 			{pending.id && review && (
 				<fieldset key={pending.id} disabled={action.pending}>
-					<legend>Changement en attente · aucune écriture effectuée</legend>
-					<div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{pending.summary}</div>
-					<p>
-						Valable jusqu’à {new Date(pending.expires).toLocaleTimeString("fr-FR")}. Vérifiez la cible avant de
-						confirmer.
-					</p>
+					<legend>{t("pending")}</legend>
+					<div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+						{localSummary(t, pending.summary)}
+					</div>
+					<p>{t("expires", new Date(pending.expires).toLocaleTimeString(locale ?? "en"))}</p>
 					<button type="button" onClick={() => decide(false)}>
-						Annuler
+						{t("cancel")}
 					</button>{" "}
 					<button type="button" disabled={pending.expires <= Date.now()} onClick={() => decide(true)}>
-						{pending.remove
-							? "Confirmer la suppression définitive"
-							: pending.create
-								? "Confirmer la création"
-								: "Confirmer la modification"}
+						{pending.remove ? t("confirmRemove") : pending.create ? t("confirmCreate") : t("confirmEdit")}
 					</button>
 				</fieldset>
 			)}
-			<output style={{ whiteSpace: "pre-wrap" }}>{notice}</output>
-			<ErrorLine text={action.error} />
+			<output style={{ whiteSpace: "pre-wrap" }}>
+				{notice.status && t(notice.status)}
+				{notice.summary && `\n${localSummary(t, notice.summary)}`}
+			</output>
+			<ErrorLine text={refusal ? text(refusal) : action.error} />
 			{setup && (
 				<details open={!config.url}>
-					<summary>Connexion</summary>
+					<summary>{t("connection")}</summary>
 					<form
 						key={JSON.stringify(config)}
 						onChange={() => setConnection(null)}
@@ -134,7 +158,7 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 						}}
 					>
 						<label>
-							URL de l’API{" "}
+							{t("apiUrl")}{" "}
 							<input
 								name="url"
 								type="url"
@@ -145,70 +169,62 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 							/>
 						</label>
 						<label>
-							Identifiant d’organisation <input name="org" required defaultValue={config.org} />
+							{t("orgId")} <input name="org" required defaultValue={config.org} />
 						</label>
 						<label>
-							<input name="write" type="checkbox" defaultChecked={config.write} /> Autoriser les agents à créer
-							des ressources privées
+							<input name="write" type="checkbox" defaultChecked={config.write} /> {t("allowCreate")}
 						</label>
 						<label>
-							<input name="edit" type="checkbox" defaultChecked={config.edit} /> Autoriser la modification des
-							ressources privées et publiques
+							<input name="edit" type="checkbox" defaultChecked={config.edit} /> {t("allowEdit")}
 						</label>
 						<label>
-							<input name="remove" type="checkbox" defaultChecked={config.remove} /> Autoriser la suppression des
-							ressources privées et publiques
+							<input name="remove" type="checkbox" defaultChecked={config.remove} /> {t("allowRemove")}
 						</label>
 						<label>
-							<input name="autoApply" type="checkbox" defaultChecked={config.autoApply} /> Exécuter sans
-							confirmation humaine
+							<input name="autoApply" type="checkbox" defaultChecked={config.autoApply} /> {t("autoApply")}
 						</label>
-						<small>
-							Après le résumé, les agents peuvent appliquer les opérations autorisées sans votre accord, y
-							compris les suppressions définitives si elles sont permises. Le panneau ne demande plus de seconde
-							validation.
-						</small>
-						<small>Ces droits s’appliquent aux éditeurs du panneau et à leurs agents.</small>
+						<small>{t("autoWarning")}</small>
+						<small>{t("permissions")}</small>
 						{!connection && (
 							<button type="submit" style={configButton} disabled={action.pending}>
-								Voir le résumé et valider la configuration
+								{t("previewConfig")}
 							</button>
 						)}
 					</form>
 					{connection && (
 						<fieldset style={{ minWidth: 0 }} disabled={action.pending}>
-							<legend>Résumé de la configuration</legend>
-							<p>Les changements ne sont pas encore enregistrés. Confirmez ci-dessous pour les appliquer.</p>
+							<legend>{t("configSummary")}</legend>
+							<p>{t("unsaved")}</p>
 							{(
 								[
-									["url", "API"],
-									["org", "Organisation"],
-									["write", "Création"],
-									["edit", "Modification"],
-									["remove", "Suppression"],
-									["autoApply", "Exécution sans confirmation humaine"],
+									["url", "api"],
+									["org", "org"],
+									["write", "creation"],
+									["edit", "editing"],
+									["remove", "deletion"],
+									["autoApply", "autoPermission"],
 								] as const
 							).map(([k, label]) => {
 								const show = (s: Settings) =>
-									k === "url" || k === "org" ? s[k] || "—" : s[k] ? "autorisée" : "interdite";
+									k === "url" || k === "org" ? s[k] || "—" : s[k] ? t("allowed") : t("denied");
 								return (
 									<div key={k} style={{ overflowWrap: "anywhere" }}>
-										{label} : {show(config)} → {show(connection)}
+										{t("change", t(label), show(config), show(connection))}
 									</div>
 								);
 							})}
-							{pending.id && <p>Le changement en attente sera annulé.</p>}
+							{pending.id && <p>{t("pendingCancel")}</p>}
 							<button
 								style={configButton}
 								type="button"
 								onClick={() =>
-									action.run(async (ctx) => {
+									run(async (ctx) => {
 										await setup.configure(connection, ctx);
 										setConnection(null);
 									})
 								}
 							>
-								Confirmer la configuration
+								{t("confirmConfig")}
 							</button>
 							<button
 								type="button"
@@ -221,7 +237,7 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 								}}
 								onClick={() => setConnection(null)}
 							>
-								Annuler
+								{t("cancel")}
 							</button>
 						</fieldset>
 					)}
@@ -230,34 +246,27 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 			{config.url && (
 				<>
 					<details>
-						<summary>Clé API · Trousseau macOS</summary>Dans Trousseaux d’accès, ajouter un mot de passe au
-						trousseau de session. Nom de l’élément :{" "}
-						<code style={{ overflowWrap: "anywhere" }}>edikabe.pangolin:{config.url}</code> · Compte :{" "}
-						<code>{config.org}</code> · Mot de passe : clé API d’organisation. Cliquer sur Sites pour tester.
+						<summary>{t("apiKey")}</summary>
+						{t("keychain")} <code style={{ overflowWrap: "anywhere" }}>edikabe.pangolin:{config.url}</code> ·{" "}
+						{t("account")} <code>{config.org}</code> · {t("password")}
 					</details>
 					<div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-						{[
-							["sites", "Sites"],
-							["domains", "Domaines"],
-							["private", "Privées"],
-							["public", "Publiques"],
-						].map(([kind = "sites", label = "Sites"]) => (
+						{(["sites", "domains", "private", "public"] as const).map((kind) => (
 							<Button
 								key={kind}
 								pending={action.pending}
 								onClick={() => {
 									if (!read) return;
 									setRows(null);
-									action.run(async (ctx) => {
+									run(async (ctx) => {
 										const data = await read.list({ kind }, ctx);
 										setKind(kind);
-										setNotice("");
-										setTitle(label);
+										setNotice({});
 										setRows(JSON.parse(data));
 									});
 								}}
 							>
-								{label}
+								{t(kind)}
 							</Button>
 						))}
 					</div>
@@ -267,16 +276,17 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 			{rows && (
 				<>
 					<strong>
-						{title} · {rows.length}
+						{t(kind)} · {number.format(rows.length)}
 					</strong>
 					<input
 						type="search"
-						placeholder="Filtrer par nom, site ou adresse…"
+						aria-label={t("filter")}
+						placeholder={t("filter")}
 						value={query}
 						onChange={(e) => filter(e.target.value)}
 					/>
 					{rows
-						.filter((r) => JSON.stringify(r).toLowerCase().includes(query.toLowerCase()))
+						.filter((r) => JSON.stringify(r).toLocaleLowerCase(locale).includes(query.toLocaleLowerCase(locale)))
 						.map((r) => (
 							<details
 								key={String(r.siteResourceId ?? r.resourceId ?? r.siteId ?? r.domainId)}
@@ -291,13 +301,22 @@ function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["config", "pe
 													r.fullDomain ??
 													r.status ??
 													r.mode ??
-													(r.verified ? "Vérifié" : "—"),
+													(r.verified ? t("verified") : "—"),
 											)}{" "}
-									{r.online === true ? "🟢" : r.online === false ? "⚪" : ""}
+									{typeof r.online === "boolean" && (
+										<span role="img" aria-label={t(r.online ? "online" : "offline")}>
+											{r.online ? "🟢" : "⚪"}
+										</span>
+									)}
 								</summary>
 								{Object.entries(r).map(([k, v]) => (
 									<div key={k} style={{ overflowWrap: "anywhere" }}>
-										<small>{k}</small> · {String(v ?? "—")}
+										<small>{fieldLabel(t, k)}</small> ·{" "}
+										{typeof v === "boolean"
+											? t(v ? "yes" : "no")
+											: k === "resourceCount" && typeof v === "number"
+												? number.format(v)
+												: String(v ?? "—")}
 									</div>
 								))}
 								{manage && (config.edit || config.remove) && (kind === "private" || kind === "public") && (
@@ -335,8 +354,9 @@ function Controls({
 	pending: boolean;
 	save: (h: Change, confirm?: string) => void;
 }) {
+	const { t } = useMessages(messages);
 	const id = kind === "private" ? row.siteResourceId : row.resourceId;
-	const [diff, setDiff] = useState("");
+	const [diff, setDiff] = useState<{ label: TextKey; before: unknown; after: unknown }[]>([]);
 	const [confirm, setConfirm] = useState("");
 	const expectedName = row.name;
 	if (typeof id !== "number" || typeof expectedName !== "string") return null;
@@ -345,33 +365,34 @@ function Controls({
 	const web = kind === "private" && row.mode === "http";
 	const host = kind === "private" && row.mode === "host";
 	const port = String(web ? row.destinationPort : row.tcpPortRangeString);
-	const confirmation = `SUPPRIMER ${kind} ${id} ${expectedName}`;
+	const suffix = `${kind} ${id} ${expectedName}`;
+	const confirmation = `${t("deleteWord")} ${suffix}`;
+	const show = (label: TextKey, v: unknown) =>
+		label === "enabled" ? t(v === "yes" ? "yes" : "no") : String(v || "—");
 
 	return (
 		<fieldset disabled={pending}>
 			{edit && (
 				<details>
-					<summary>Modifier</summary>
+					<summary>{t("edit")}</summary>
 					<form
 						style={{ display: "grid", gap: 8 }}
 						onChange={(e) => {
 							if (!autoApply) return;
 							const f = new FormData(e.currentTarget);
 							const fields = [
-								["name", "Nom", expectedName],
-								["enabled", "Activation", row.enabled ? "yes" : "no"],
-								["destination", "Destination", row.destination],
-								["port", "Port", port],
-								["scheme", "Protocole", row.scheme],
-								["subdomain", "Sous-domaine", subdomain],
+								["name", expectedName],
+								["enabled", row.enabled ? "yes" : "no"],
+								["destination", row.destination],
+								["port", port],
+								["scheme", row.scheme],
+								["subdomain", subdomain],
 							] as const;
-							const show = (k: string, v: unknown) =>
-								k === "enabled" ? (v === "yes" ? "oui" : "non") : String(v || "—");
+
 							setDiff(
 								fields
-									.filter(([k, , v]) => f.has(k) && f.get(k) !== v)
-									.map(([k, label, v]) => `${label} : ${show(k, v)} → ${show(k, f.get(k))}`)
-									.join("\n"),
+									.filter(([k, v]) => f.has(k) && f.get(k) !== v)
+									.map(([label, before]) => ({ label, before, after: f.get(label) })),
 							);
 						}}
 						onSubmit={(e) => {
@@ -391,74 +412,81 @@ function Controls({
 						}}
 					>
 						<label>
-							Nom <input required name="name" maxLength={255} defaultValue={expectedName} />
+							{t("name")} <input required name="name" maxLength={255} defaultValue={expectedName} />
 						</label>
 						{row.mode === "http" && typeof row.domainId === "string" && typeof row.fullDomain === "string" && (
 							<label>
-								Sous-domaine{" "}
+								{t("subdomain")}{" "}
 								<input
 									name="subdomain"
 									defaultValue={subdomain}
 									required={!!subdomain}
-									placeholder="Ex. grafana"
+									placeholder={t("example")}
 									maxLength={253}
 								/>
 								<br />
-								<small>
-									Adresse actuelle : {row.fullDomain} · Saisir uniquement le préfixe, sans le domaine.
-								</small>
+								<small>{t("addressHint", row.fullDomain)}</small>
 							</label>
 						)}
 						{typeof row.enabled === "boolean" && (
 							<label>
-								État{" "}
+								{t("state")}{" "}
 								<select name="enabled" defaultValue={row.enabled ? "yes" : "no"}>
-									<option value="yes">Activée</option>
-									<option value="no">Désactivée</option>
+									<option value="yes">{t("active")}</option>
+									<option value="no">{t("inactive")}</option>
 								</select>
 							</label>
 						)}
 						{(web || host) && typeof row.destination === "string" && (
 							<label>
-								Destination <input required name="destination" defaultValue={row.destination} />
+								{t("destination")} <input required name="destination" defaultValue={row.destination} />
 							</label>
 						)}
 						{(web || host) && /^\d+$/.test(port) && (
 							<label>
-								{web ? "Port interne" : "Port TCP"}{" "}
+								{web ? t("destinationPort") : t("tcpPortRangeString")}{" "}
 								<input required name="port" type="number" min={1} max={65535} defaultValue={port} />
 							</label>
 						)}
 						{web && (
 							<label>
-								Protocole interne{" "}
+								{t("scheme")}{" "}
 								<select name="scheme" defaultValue={String(row.scheme)}>
 									<option>http</option>
 									<option>https</option>
 								</select>
 							</label>
 						)}
-						{autoApply && diff && (
+						{autoApply && diff.length > 0 && (
 							<div style={{ whiteSpace: "pre-wrap" }}>
-								Modification de {expectedName} (#{id}) :<br />
-								{diff}
+								{t("changeHeading", expectedName, id)}
+								<br />
+								{diff
+									.map(({ label, before, after }) =>
+										t("change", t(label), show(label, before), show(label, after)),
+									)
+									.join("\n")}
 							</div>
 						)}
-						<button type="submit" disabled={autoApply && !diff}>
-							{autoApply ? "Appliquer les modifications" : "Prévisualiser les modifications"}
+						<button type="submit" disabled={autoApply && !diff.length}>
+							{autoApply ? t("applyChanges") : t("previewChanges")}
 						</button>
 					</form>
 				</details>
 			)}
 			{remove && (
 				<details>
-					<summary>Supprimer…</summary>
+					<summary>{t("remove")}</summary>
 					<label>
-						Suppression définitive. Saisir <code>{confirmation}</code>{" "}
+						{t("removeWarning")} <code>{confirmation}</code>{" "}
 						<input value={confirm} onChange={(e) => setConfirm(e.target.value)} />
 					</label>
-					<button type="button" disabled={confirm !== confirmation} onClick={() => save(target, confirm)}>
-						{autoApply ? "Supprimer définitivement" : "Prévisualiser la suppression"}
+					<button
+						type="button"
+						disabled={confirm !== confirmation}
+						onClick={() => save(target, `SUPPRIMER ${suffix}`)}
+					>
+						{autoApply ? t("removeNow") : t("previewRemoval")}
 					</button>
 				</details>
 			)}

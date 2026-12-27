@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
-import { callerKeyOf, defineFacet, forbidden, invalid } from "@earendil-works/pi-roam/v1";
+import { callerKeyOf, defineFacet, invalid, isChordError } from "@earendil-works/pi-roam/v1";
 import { OwnerAccess, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { api, normalize } from "./client.ts";
 import { Config, Instance, type Pending, Proposal, type Settings } from "./contract.ts";
+import { problem } from "./messages.ts";
 import { pangolinPlugin as p } from "./plugin.ts";
 
 const Value = p.thingValue(Instance, "settings", {
@@ -21,13 +22,13 @@ const empty: Pending = { id: "", summary: "", expires: 0, snapshot: "" };
 const Review = p.thingValue(Instance, "review", { version: 1, schema: Proposal, empty });
 type Intent = Pick<Pending, "create" | "update" | "remove">;
 async function connect(c: Settings) {
-	if (!c.url) throw invalid("args", "Configurer Pangolin dans le panneau.");
+	if (!c.url) throw problem("configureFirst");
 	const { stdout } = await promisify(execFile)(
 		"/usr/bin/security",
 		["find-generic-password", "-s", `edikabe.pangolin:${c.url}`, "-a", c.org, "-w"],
 		{ timeout: 30000 },
 	).catch(() => {
-		throw invalid("args", "Clé absente ou inaccessible dans le trousseau macOS.");
+		throw problem("missingKey");
 	});
 	return api(c, stdout.trim());
 }
@@ -35,7 +36,9 @@ async function result(run: () => Promise<unknown>) {
 	try {
 		return JSON.stringify(await run());
 	} catch (e) {
-		throw invalid("args", e instanceof Error ? e.message : "Erreur Pangolin");
+		if (isChordError(e)) throw e;
+		if (e instanceof Error) throw invalid("args", e.message);
+		throw problem("unknownError");
 	}
 }
 const previous = {
@@ -48,7 +51,7 @@ export function server(client: typeof connect) {
 		if (h.create && c.write) return (await client(c)).create(h.create);
 		if (h.update && c.edit) return (await client(c)).update(h.update);
 		if (h.remove && c.remove) return (await client(c)).remove(h.remove);
-		throw Error("Opération non autorisée dans Connexion");
+		throw problem("notAllowed");
 	}
 	return defineFacet((host) => {
 		const busy = new Set<string>();
@@ -71,7 +74,7 @@ export function server(client: typeof connect) {
 					return result(async () => {
 						const c = value.value.value;
 						const id = `${c.url}/${c.org}`;
-						if (busy.has(id)) throw Error("Opération en cours");
+						if (busy.has(id)) throw problem("busy");
 						busy.add(id);
 						try {
 							return await run(c);
@@ -91,8 +94,7 @@ export function server(client: typeof connect) {
 							expires: Date.now() + 600000,
 						};
 						await review.update((current) => {
-							if (current.expires > Date.now())
-								throw invalid("args", "Un changement attend déjà une décision dans le panneau Pangolin.");
+							if (current.expires > Date.now()) throw problem("alreadyPending");
 							return proposal;
 						}, ctx);
 						return {
@@ -113,23 +115,23 @@ export function server(client: typeof connect) {
 							caller.kind !== "person" &&
 							!(caller.kind === "agent" && approve && value.value.value.autoApply === true)
 						)
-							throw forbidden("Validation humaine requise");
+							throw problem("humanRequired", true);
 						return locked(async (c) => {
 							const pending = review.value.value;
-							if (!id || pending.id !== id) throw Error("Aperçu absent ou remplacé");
+							if (!id || pending.id !== id) throw problem("missingPreview");
 							await review.update((current) => {
-								if (current.id !== id) throw invalid("args", "Aperçu remplacé");
+								if (current.id !== id) throw problem("replaced");
 								return empty;
 							}, ctx);
 							if (!approve) return { status: "cancelled" };
-							if (pending.expires <= Date.now()) throw Error("Aperçu expiré. Refaire la demande.");
+							if (pending.expires <= Date.now()) throw problem("expired");
 							const next = await prepare(c, pending);
 							if (
 								next.summary !== pending.summary ||
 								next.snapshot !== pending.snapshot ||
 								pending.expires <= Date.now()
 							)
-								throw Error("Aperçu expiré ou données modifiées. Refaire la demande.");
+								throw problem("stale");
 							return next.execute();
 						});
 					},
@@ -138,15 +140,14 @@ export function server(client: typeof connect) {
 							caller.kind !== "person" ||
 							!(await ctx.get(OwnerAccess, { callerKey: callerKeyOf(caller) })).owner.value
 						)
-							throw forbidden("Configuration manuelle requise");
+							throw problem("manualRequired", true);
 						let clean: Settings;
 						try {
 							clean = normalize(c);
 						} catch {
-							throw invalid("args", "URL HTTPS /v1 et identifiant d’organisation requis");
+							throw problem("invalidConfig");
 						}
-						if (busy.has(`${value.value.value.url}/${value.value.value.org}`))
-							throw invalid("args", "Opération en cours");
+						if (busy.has(`${value.value.value.url}/${value.value.value.org}`)) throw problem("busy");
 						await review.update(() => empty, ctx);
 						await value.update(() => clean, ctx);
 						return null;

@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import type { Change, Draft, Removal, Settings } from "./contract.ts";
+import { problem } from "./messages.ts";
 export function normalize(c: Settings) {
 	const u = new URL(c.url.trim());
 	if (
@@ -11,7 +12,7 @@ export function normalize(c: Settings) {
 		(!u.pathname.endsWith("/v1") && !u.pathname.endsWith("/v1/")) ||
 		!/^[-\w]+$/.test(c.org)
 	)
-		throw Error("URL HTTPS terminée par /v1 et identifiant d’organisation requis.");
+		throw problem("invalidUrl");
 	return { ...c, url: u.href.replace(/\/$/, "") };
 }
 const groups = {
@@ -47,7 +48,7 @@ function validate(h: Pick<Draft, "name" | "port" | "destination">) {
 				dest.split(".").every((s) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s)))
 		)
 	)
-		throw Error("Vérifier le nom, l’adresse IP ou FQDN et le port TCP.");
+		throw problem("invalidHost");
 	return dest;
 }
 export function payload(h: Draft) {
@@ -115,15 +116,14 @@ export function api(settings: Settings, key: string, send = fetch) {
 			signal: AbortSignal.timeout(12000),
 			body: body ? JSON.stringify(body) : undefined,
 		});
-		if (!res.ok)
-			throw Error(`Pangolin HTTP ${res.status} ${res.status === 429 ? "— attendre avant de réessayer" : ""}`);
+		if (!res.ok) throw res.status === 429 ? problem("rateLimited") : Error(`Pangolin HTTP ${res.status}`);
 		const j = await res.json();
 		if (method === "DELETE" && j?.success === true && !j.error) return;
-		if (method === "DELETE" || !j?.data || j.success === false || j.error) throw Error("Réponse Pangolin inattendue");
+		if (method === "DELETE" || !j?.data || j.success === false || j.error) throw problem("unexpectedResponse");
 		return j.data;
 	}
 	async function list(kind: string) {
-		if (!Object.hasOwn(groups, kind)) throw Error("Choisir sites, domains, private ou public");
+		if (!Object.hasOwn(groups, kind)) throw problem("invalidList");
 		const [path, field, keys] = groups[kind as keyof typeof groups];
 		const rows: Row[] = [];
 		for (let page = 1; page <= 100; page++) {
@@ -137,24 +137,23 @@ export function api(settings: Settings, key: string, send = fetch) {
 				!Number.isInteger(pg?.total) ||
 				(kind === "domains" ? Number(pg.offset) !== offset : Number(pg.page) !== page)
 			)
-				throw Error("Pagination Pangolin inattendue");
+				throw problem("pagination");
 			rows.push(...items.map((r: Row) => select(r, keys)));
 			if (rows.length >= pg.total) return rows;
 			if (!items.length) break;
 		}
-		throw Error("Inventaire incomplet");
+		throw problem("incomplete");
 	}
 	async function create(h: Draft) {
-		if (!c.write) throw Error("Instance en lecture seule");
+		if (!c.write) throw problem("readOnlyInstance");
 		const body = payload(h);
 		const site = (await list("sites")).find((r) => r.siteId === h.siteId);
-		if (!site) throw Error("Site introuvable");
+		if (!site) throw problem("notFound");
 		const existing = await list("private");
 		const hostname = h.web?.hostname.trim().toLowerCase();
 		for (const row of existing) {
-			if (String(row.name).toLowerCase() === body.name.toLowerCase())
-				throw Error("Nom déjà utilisé. Vérifier les ressources privées.");
-			if (hostname && String(row.fullDomain).toLowerCase() === hostname) throw Error("Nom DNS privé déjà utilisé.");
+			if (String(row.name).toLowerCase() === body.name.toLowerCase()) throw problem("duplicateName");
+			if (hostname && String(row.fullDomain).toLowerCase() === hostname) throw problem("duplicateDns");
 			if (
 				Array.isArray(row.siteIds) &&
 				row.siteIds.includes(h.siteId) &&
@@ -163,7 +162,7 @@ export function api(settings: Settings, key: string, send = fetch) {
 					? !h.web.allowSharedTarget && row.mode === "http" && row.destinationPort === h.port
 					: row.mode !== "http")
 			)
-				throw Error("Destination déjà utilisée sur ce site. Vérifier les ressources privées.");
+				throw problem("duplicateTarget");
 		}
 		let requestBody: object = body;
 		if (h.web) {
@@ -172,14 +171,13 @@ export function api(settings: Settings, key: string, send = fetch) {
 				!["http", "https"].includes(h.web.scheme) ||
 				!hostname.split(".").every((s) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s))
 			)
-				throw Error("Nom DNS privé et protocole interne http ou https requis.");
+				throw problem("invalidWeb");
 			const domain = (await list("domains"))
 				.filter((d) => typeof d.baseDomain === "string" && hostname.endsWith(`.${d.baseDomain.toLowerCase()}`))
 				.sort((a, b) => String(b.baseDomain).length - String(a.baseDomain).length)[0];
-			if (!domain?.domainId || !domain.verified || domain.failed)
-				throw Error("Domaine Pangolin absent ou non vérifié.");
+			if (!domain?.domainId || !domain.verified || domain.failed) throw problem("missingDomain");
 			if ((await list("public")).some((r) => String(r.fullDomain).toLowerCase() === hostname))
-				throw Error("Domaine déjà utilisé publiquement.");
+				throw problem("publicConflict");
 			requestBody = {
 				...body,
 				mode: "http",
@@ -218,49 +216,44 @@ export function api(settings: Settings, key: string, send = fetch) {
 					row.udpPortRangeString !== "" ||
 					row.disableIcmp !== true
 				)
-					throw Error(
-						"Création non confirmée ou restrictions inattendues : vérifier dans Pangolin avant toute nouvelle tentative.",
-					);
+					throw problem("creationFailed");
 				return select(row, groups.private[2]);
 			},
 		);
 	}
 	async function lookup({ kind, id, expectedName }: Change) {
 		if ((kind !== "private" && kind !== "public") || !Number.isSafeInteger(id) || id < 1 || !expectedName.trim())
-			throw Error("Type private ou public, ID et nom actuel requis");
+			throw problem("invalidTarget");
 		const field = kind === "private" ? "siteResourceId" : "resourceId";
 		const rows = await list(kind);
 		const matches = rows.filter((r) => r[field] === id);
 		const row = matches[0];
-		if (matches.length !== 1 || !row || row.name !== expectedName)
-			throw Error("Ressource absente, ambiguë ou renommée : actualiser la liste.");
+		if (matches.length !== 1 || !row || row.name !== expectedName) throw problem("ambiguous");
 		const title = `ressource ${kind === "private" ? "privée" : "publique"} #${id} · ${show(expectedName)}`;
 		return { title, row, rows, field, path: `${kind}-resource/${id}`, keys: groups[kind][2] };
 	}
 	async function update(h: Change) {
-		if (!c.edit) throw Error("Modification non autorisée");
+		if (!c.edit) throw problem("noEdit");
 		const { title, row, rows, field, path, keys } = await lookup(h);
 		const patch: Row = {};
 		let newHostname: string | undefined;
 		if (h.subdomain !== undefined) {
-			if (row.mode !== "http" || !row.domainId || typeof row.fullDomain !== "string")
-				throw Error("Ressource web HTTP(S) avec domaine requis");
+			if (row.mode !== "http" || !row.domainId || typeof row.fullDomain !== "string") throw problem("webRequired");
 			const subdomain = h.subdomain.trim().toLowerCase();
 			if (!subdomain.split(".").every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)))
-				throw Error("Sous-domaine invalide (ex. grafana, sans protocole ni domaine)");
+				throw problem("invalidPrefix");
 			const domain = (await list("domains")).find((d) => d.domainId === row.domainId);
 			if (!domain?.verified || domain.failed || typeof domain.baseDomain !== "string" || !domain.baseDomain)
-				throw Error("Domaine Pangolin absent ou non vérifié.");
+				throw problem("missingDomain");
 			const base = domain.baseDomain.toLowerCase();
 			const current = row.fullDomain.toLowerCase();
-			if (current !== base && !current.endsWith(`.${base}`)) throw Error("Domaine actuel incohérent");
+			if (current !== base && !current.endsWith(`.${base}`)) throw problem("inconsistent");
 			const hostname = `${subdomain}.${base}`;
-			if (hostname.length > 253 || subdomain === base || subdomain.endsWith(`.${base}`))
-				throw Error("Saisir uniquement le sous-domaine, sans le domaine de base");
+			if (hostname.length > 253 || subdomain === base || subdomain.endsWith(`.${base}`)) throw problem("prefixOnly");
 			if (hostname !== current) {
 				const other = await list(h.kind === "private" ? "public" : "private");
 				if ([...rows, ...other].some((r) => String(r.fullDomain).toLowerCase() === hostname))
-					throw Error("Adresse déjà utilisée par une ressource privée ou publique");
+					throw problem("addressUsed");
 				newHostname = hostname;
 				patch.subdomain = subdomain;
 			}
@@ -268,13 +261,12 @@ export function api(settings: Settings, key: string, send = fetch) {
 		if (h.name !== undefined) {
 			const name = h.name.trim();
 			if (!name || rows.some((r) => r !== row && String(r.name).toLowerCase() === name.toLowerCase()))
-				throw Error("Nom vide ou déjà utilisé");
+				throw problem("invalidName");
 			patch.name = name;
 		}
 		if (h.enabled !== undefined) patch.enabled = h.enabled;
 		if (h.destination !== undefined || h.port !== undefined || h.scheme !== undefined) {
-			if (h.kind !== "private" || (row.mode !== "host" && row.mode !== "http"))
-				throw Error("Cible modifiable uniquement pour un hôte privé TCP ou web");
+			if (h.kind !== "private" || (row.mode !== "host" && row.mode !== "http")) throw problem("privateOnly");
 			if (h.destination !== undefined || h.port !== undefined) {
 				const dest = validate({
 					name: h.expectedName,
@@ -285,21 +277,20 @@ export function api(settings: Settings, key: string, send = fetch) {
 				if (h.port !== undefined) {
 					if (row.mode === "http") patch.destinationPort = h.port;
 					else {
-						if (!/^\d+$/.test(String(row.tcpPortRangeString))) throw Error("Port TCP unique requis");
+						if (!/^\d+$/.test(String(row.tcpPortRangeString))) throw problem("singlePort");
 						patch.tcpPortRangeString = String(h.port);
 					}
 				}
 			}
 			if (h.scheme !== undefined) {
-				if (row.mode !== "http" || !["http", "https"].includes(h.scheme))
-					throw Error("Protocole interne http ou https requis");
+				if (row.mode !== "http" || !["http", "https"].includes(h.scheme)) throw problem("invalidScheme");
 				patch.scheme = h.scheme;
 			}
 		}
 		for (const key of Object.keys(patch)) if (row[key] === patch[key]) delete patch[key];
 		// Pangolin only recomputes fullDomain when domainId is included.
 		if (newHostname) patch.domainId = row.domainId;
-		if (!Object.keys(patch).length) throw Error("Aucun changement");
+		if (!Object.keys(patch).length) throw problem("noChanges");
 		const diff = Object.entries(patch)
 			.filter(([key]) => key !== "domainId")
 			.map(([key, v]) =>
@@ -314,14 +305,13 @@ export function api(settings: Settings, key: string, send = fetch) {
 				result[field] !== h.id ||
 				Object.keys(patch).some((k) => result[k] !== patch[k])
 			)
-				throw Error("Modification non confirmée : actualiser avant tout nouvel essai.");
+				throw problem("editFailed");
 			return select(result, keys);
 		});
 	}
 	async function remove(h: Removal) {
-		if (!c.remove) throw Error("Suppression non autorisée");
-		if (h.confirm !== `SUPPRIMER ${h.kind} ${h.id} ${h.expectedName}`)
-			throw Error("Confirmation de suppression incorrecte");
+		if (!c.remove) throw problem("noRemove");
+		if (h.confirm !== `SUPPRIMER ${h.kind} ${h.id} ${h.expectedName}`) throw problem("incorrect");
 		const { path, row, title } = await lookup(h);
 		return plan(
 			[

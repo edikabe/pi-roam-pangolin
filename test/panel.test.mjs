@@ -3,9 +3,12 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
+import { createLanguage } from "@earendil-works/pi-roam/v1";
 import { JSDOM } from "jsdom";
 import React from "react";
 import { createRoot } from "react-dom/client";
+import { messages } from "../messages.ts";
+import { fieldLabel, localSummary } from "../summary.ts";
 
 test("Connexion persists autoApply across panel remounts", async (t) => {
 	const { window } = new JSDOM('<div id="root"></div>');
@@ -24,7 +27,20 @@ test("Connexion persists autoApply across panel remounts", async (t) => {
 		"web.tsx",
 	]);
 	const source = readFileSync(`${dir}/web.js`, "utf8");
+	let locale = "fr";
+	const useMessages = () => ({
+		locale,
+		t: messages.in(
+			createLanguage(locale, { catalogs: new Map(), own: new Map(), locales: ["en", "fr"] }, assert.fail),
+		),
+	});
 	const Screen = Function(
+		"useMessageText",
+		"messageOf",
+		"messages",
+		"useMessages",
+		"localSummary",
+		"fieldLabel",
 		"React",
 		"useRef",
 		"useState",
@@ -33,8 +49,14 @@ test("Connexion persists autoApply across panel remounts", async (t) => {
 		"Button",
 		"ErrorLine",
 		"FormData",
-		`${source.slice(source.indexOf("function Screen("))};return Screen`,
+		`${source.slice(source.indexOf("function Screen(")).replace("export function Inventory", "function Inventory")};return Screen`,
 	)(
+		() => messages.render,
+		() => undefined,
+		messages,
+		useMessages,
+		localSummary,
+		fieldLabel,
 		React,
 		React.useRef,
 		React.useState,
@@ -75,7 +97,12 @@ test("Connexion persists autoApply across panel remounts", async (t) => {
 		await click(preview);
 		assert.equal(button("Voir le résumé et valider la configuration"), undefined);
 		assert.equal(button("Confirmer la configuration").style.minHeight, preview.style.minHeight);
-		await click(button("Confirmer la configuration"));
+		locale = "en";
+		await render(enabled ? 0 : "on");
+		assert.equal(document.querySelector("summary").textContent, "Connection");
+		assert.ok(document.body.textContent.includes(enabled ? "not allowed → allowed" : "allowed → not allowed"));
+		await click(button("Confirm configuration"));
+		locale = "fr";
 		assert.equal(config.autoApply, enabled, "configured value");
 		await render(enabled ? "on" : "off");
 		assert.equal(checkbox().checked, enabled, "reopening");
