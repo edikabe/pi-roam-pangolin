@@ -188,3 +188,11 @@ it("applies one public preview via the agent only with owner auto-approval", asy
 		assert.equal(f.bodies.length, 3);
 	});
 });
+
+it("registers the public creation verb under its callable Pi Roam name", async () => {
+	const { agentTool, toolOfAgent } = await import("@earendil-works/pi-roam/v1");
+	const { publicVerb } = await import("../worker.ts");
+	const name = agentTool(Instance.name, publicVerb);
+	assert.equal(name, "edikabe__pangolin__instance__create_public");
+	assert.equal(toolOfAgent(name)?.verb, publicVerb);
+});
