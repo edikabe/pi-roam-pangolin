@@ -2,6 +2,18 @@ import { forbidden, invalid } from "@earendil-works/pi-roam/v1";
 import { pangolinPlugin as p } from "./plugin.ts";
 
 const en = {
+	publicDenied:
+		"Pangolin HTTP 403: insufficient permission. Check for a partially created resource and its targets before retrying.",
+	publicLimited: "Pangolin HTTP 429: wait, then check the resource and targets before retrying.",
+	invalidPublicHost: "Provide a valid hostname under a verified domain.",
+	publicCreation: "Public HTTPS creation",
+	allowPublic: "Allow agents to create disabled public HTTPS resources and targets",
+	publicHeading: "Create a public HTTPS resource",
+	publicNotice:
+		"Pangolin may briefly enable the empty resource. The target will only be added after disabling it. Both stay disabled. No PIN or expiry.",
+	publicIncomplete:
+		"Public creation incomplete or unverified. Check the resource and its targets in Pangolin before retrying.",
+	publicDuplicate: "Public name or address already in use.",
 	review: "Review changes",
 	title: "Pangolin",
 	view: "Inventory",
@@ -161,6 +173,18 @@ const en = {
 	field: (label: string, value: string) => `${label}: ${value}`,
 };
 export const fr = {
+	publicDenied:
+		"Pangolin HTTP 403 : droits insuffisants. Vérifier la ressource et ses cibles dans Pangolin avant tout nouvel essai.",
+	publicLimited: "Pangolin HTTP 429 : attendre, puis vérifier la ressource et ses cibles avant tout nouvel essai.",
+	invalidPublicHost: "Fournir un nom DNS valide sous un domaine vérifié.",
+	publicCreation: "Création publique HTTPS",
+	allowPublic: "Autoriser les agents à créer des ressources publiques HTTPS et leurs cibles désactivées",
+	publicHeading: "Créer une ressource publique HTTPS",
+	publicNotice:
+		"Pangolin peut activer brièvement la ressource vide. La cible sera ajoutée uniquement après désactivation. Les deux resteront désactivées. Aucun PIN ni expiration.",
+	publicIncomplete:
+		"Création publique incomplète ou non vérifiée. Contrôler la ressource et ses cibles dans Pangolin avant tout nouvel essai.",
+	publicDuplicate: "Nom public ou adresse déjà utilisés.",
 	review: "Valider les changements",
 	title: "Pangolin",
 	view: "Inventaire",

@@ -90,6 +90,9 @@ test("Connexion persists autoApply across panel remounts", async (t) => {
 	for (const enabled of [true, false]) {
 		await click(document.querySelector("summary"));
 		await click(checkbox());
+		const publicWrite = document.querySelector("[name=publicWrite]");
+		assert.equal(publicWrite.checked, !enabled);
+		await click(publicWrite);
 		assert.equal(checkbox().checked, enabled);
 		const preview = button("Voir le résumé et valider la configuration");
 		assert.equal(preview.style.width, "fit-content");
@@ -104,6 +107,8 @@ test("Connexion persists autoApply across panel remounts", async (t) => {
 		await click(button("Confirm configuration"));
 		locale = "fr";
 		assert.equal(config.autoApply, enabled, "configured value");
+		assert.equal(config.publicWrite, enabled);
+		assert.equal(config.write, false);
 		await render(enabled ? "on" : "off");
 		assert.equal(checkbox().checked, enabled, "reopening");
 	}

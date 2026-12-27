@@ -18,7 +18,9 @@ const base = { url: str({ max: 512 }), org: str({ max: 128 }), write: bool() };
 const Legacy = obj(base);
 const permissions = { ...base, edit: opt(bool()), remove: opt(bool()) };
 const PreviousConfig = obj(permissions);
-export const Config = obj({ ...permissions, autoApply: opt(bool()) });
+const options = { ...permissions, autoApply: opt(bool()) };
+const ConfigV5 = obj(options);
+export const Config = obj({ ...options, publicWrite: opt(bool()) });
 export type Settings = Static<typeof Config>;
 export const fields = {
 	name: str({ min: 1, max: 255 }),
@@ -73,7 +75,17 @@ const V2 = V1.evolve(
 	{ atLeast: { manage: editor } },
 );
 const V3 = V2.evolve((e) => e.args("update", Update));
-export const Proposal = obj({
+export const publicFields = {
+	name: fields.name,
+	siteId: fields.siteId,
+	destination: fields.destination,
+	port: fields.port,
+	hostname: str({ min: 3, max: 253 }),
+	scheme: str(),
+};
+const PublicHost = obj(publicFields);
+export type PublicDraft = Static<typeof PublicHost>;
+const reviewFields = {
 	id: str(),
 	summary: str(),
 	expires: int(),
@@ -81,15 +93,27 @@ export const Proposal = obj({
 	create: opt(Host),
 	update: opt(Update),
 	remove: opt(Remove),
-});
+};
+const ProposalV4 = obj(reviewFields);
+export const Proposal = obj({ ...reviewFields, createPublic: opt(PublicHost) });
 export type Pending = Static<typeof Proposal>;
 const V4 = V3.evolve(
 	(e) =>
 		e
-			.addState("pending", Proposal)
+			.addState("pending", ProposalV4)
 			.addMethod("decide", obj({ id: str(), approve: bool() }), str())
 			.addTick("review", { label: messages.message("review"), gives: ["read", "pending", "decide"] }),
 	{ atLeast: { review: editor } },
 );
-export const Instance = V4.evolve((e) => e.state("config", Config).args("configure", Config));
+const V5 = V4.evolve((e) => e.state("config", ConfigV5).args("configure", ConfigV5));
+export const Instance = V5.evolve(
+	(e) =>
+		e
+			.state("config", Config)
+			.args("configure", Config)
+			.state("pending", Proposal)
+			.addMethod("createPublic", PublicHost, str())
+			.addTick("publish", { label: messages.message("publicCreation"), gives: ["read", "createPublic"] }),
+	{ atLeast: { publish: editor } },
+);
 export const InstanceId = str<IdOf<typeof Instance>>();

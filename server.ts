@@ -9,18 +9,24 @@ import { problem } from "./messages.ts";
 import { pangolinPlugin as p } from "./plugin.ts";
 
 const Value = p.thingValue(Instance, "settings", {
-	version: 3,
+	version: 4,
 	migrate: (old, from) => ({
 		...(old as Settings),
 		...(from === 1 ? { edit: false, remove: false } : {}),
-		autoApply: false,
+		...(from < 3 ? { autoApply: false } : {}),
+		publicWrite: false,
 	}),
 	schema: Config,
-	empty: { url: "", org: "", write: false, autoApply: false },
+	empty: { url: "", org: "", write: false, publicWrite: false, autoApply: false },
 });
 const empty: Pending = { id: "", summary: "", expires: 0, snapshot: "" };
-const Review = p.thingValue(Instance, "review", { version: 1, schema: Proposal, empty });
-type Intent = Pick<Pending, "create" | "update" | "remove">;
+const Review = p.thingValue(Instance, "review", {
+	version: 2,
+	migrate: (old) => old as Pending,
+	schema: Proposal,
+	empty,
+});
+type Intent = Pick<Pending, "createPublic" | "create" | "update" | "remove">;
 async function connect(c: Settings) {
 	if (!c.url) throw problem("configureFirst");
 	const { stdout } = await promisify(execFile)(
@@ -41,6 +47,15 @@ async function result(run: () => Promise<unknown>) {
 		throw problem("unknownError");
 	}
 }
+const oldPending = ({ id, summary, expires, snapshot, create, update, remove }: Pending) => ({
+	id,
+	summary,
+	expires,
+	snapshot,
+	create,
+	update,
+	remove,
+});
 const previous = {
 	state: { config: ({ url, org, write, edit, remove }: Settings) => ({ url, org, write, edit, remove }) },
 	methods: { configure: { args: (c: Settings) => ({ ...c, autoApply: false }) } },
@@ -48,6 +63,7 @@ const previous = {
 export default server(connect);
 export function server(client: typeof connect) {
 	async function prepare(c: Settings, h: Intent) {
+		if (h.createPublic && c.publicWrite) return (await client(c)).createPublic(h.createPublic);
 		if (h.create && c.write) return (await client(c)).create(h.create);
 		if (h.update && c.edit) return (await client(c)).update(h.update);
 		if (h.remove && c.remove) return (await client(c)).remove(h.remove);
@@ -58,7 +74,21 @@ export function server(client: typeof connect) {
 		thingServer(host, Instance, {
 			values: [Value, Review],
 			accepts: {
-				4: previous,
+				5: {
+					state: {
+						pending: oldPending,
+						config: ({ url, org, write, edit, remove, autoApply }) => ({
+							url,
+							org,
+							write,
+							edit,
+							remove,
+							autoApply,
+						}),
+					},
+					methods: { configure: { args: (c) => ({ ...c, publicWrite: false }) } },
+				},
+				4: { ...previous, state: { ...previous.state, pending: oldPending } },
 				3: previous,
 				2: { ...previous, methods: { ...previous.methods, update: { args: (c) => c } } },
 				1: {
@@ -153,6 +183,7 @@ export function server(client: typeof connect) {
 						return null;
 					},
 					list: ({ kind }) => result(async () => (await client(value.value.value)).list(kind)),
+					createPublic: (createPublic, ctx) => propose({ createPublic }, ctx),
 					create: (create, ctx) => propose({ create }, ctx),
 					update: (update, ctx) => propose({ update }, ctx),
 					remove: (remove, ctx) => propose({ remove }, ctx),

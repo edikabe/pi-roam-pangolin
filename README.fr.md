@@ -2,7 +2,7 @@
 
 [English](README.md) · [Tous les plugins Pi Roam d’edikabe](https://edikabe.github.io/pi-roam-plugins/)
 
-Consultez les sites, domaines et ressources publiques ou privées. Créez des hôtes et des applications web privés, prévisualisez les modifications et vérifiez les suppressions. Ce plugin communautaire indépendant nécessite **macOS** pour accéder au trousseau.
+Consultez les sites, domaines et ressources publiques ou privées. Créez des hôtes et des applications web privés, préparez des ressources publiques HTTPS désactivées, prévisualisez les modifications et vérifiez les suppressions. Ce plugin communautaire indépendant nécessite **macOS** pour accéder au trousseau.
 
 Le panneau suit la langue choisie dans Pi Roam ou celle du navigateur en mode automatique (anglais et français, anglais par défaut). Le changement s’applique sans rouvrir le panneau, y compris aux aperçus partagés. Les noms, adresses, identifiants, valeurs de protocole et statuts bruts de Pangolin restent inchangés.
 
@@ -12,10 +12,20 @@ Dans Pi Roam → Plugins, ajouter `git:github.com/edikabe/pi-roam-pangolin`, pui
 
 1. Dans **Connexion**, saisir l’URL HTTPS de l’Integration API (ex. `https://api.example.org/v1`) et l’identifiant d’organisation, pas le nom d’affichage. Cliquer sur **Voir le résumé et valider la configuration**, puis sur **Confirmer la configuration** pour enregistrer en lecture seule.
 2. Dans Trousseaux d’accès sur le Mac qui exécute Pi, ajouter un mot de passe générique au trousseau de session. Copier le nom exact indiqué par le panneau (`edikabe.pangolin:` suivi de l’URL sans slash final), mettre l’identifiant d’organisation comme compte et la clé d’organisation comme mot de passe. Ne pas utiliser de clé root. Le plugin lit le secret via `security` sur macOS. Supprimer le panneau ne supprime pas le secret. Les panneaux visant le même couple URL/organisation partagent la clé.
-3. Cliquer sur **Sites**, **Domaines**, **Privées** ou **Publiques**. Chaque onglet requiert le droit de liste correspondant. Pour les créations il faut aussi le droit de création privée et activer la case dédiée. En cas de 429 attendre ; après une erreur de création, relire l’inventaire avant tout nouvel essai.
+3. Cliquer sur **Sites**, **Domaines**, **Privées** ou **Publiques**. Chaque onglet requiert le droit de liste correspondant. Pour les créations privées il faut aussi le droit de création privée et activer la case dédiée. En cas de 429 attendre ; après une erreur de création, relire l’inventaire avant tout nouvel essai.
 4. Demander à l’agent « Crée Grafana sur le site Maison, destination 192.0.2.1, port TCP 3000 ». L’outil vérifie le site et les doublons, crée un hôte privé, sans affectation explicite à des utilisateurs, rôles ou clients. Vérifier les accès hérités dans Pangolin.
 
 Prévu pour l’API 1.28.3. [Développement](CONTRIBUTING.fr.md) : SDK Pi Roam 1.10.0 local, `npm run check`, `npm test`, `npm run test:page` et `node --test test/panel.test.mjs`. Les tests ne contactent pas de vrai serveur.
+
+## Préparer une ressource publique HTTPS
+
+Dans **Connexion**, cocher **Autoriser les agents à créer des ressources publiques HTTPS et leurs cibles désactivées**, puis confirmer la configuration. Cette autorisation distincte est désactivée par défaut, même après migration. Elle ne donne pas les droits généraux de modification ou de suppression. La clé doit pouvoir lister les sites, domaines et les deux inventaires, créer, lire et modifier les ressources publiques, lister et créer les cibles.
+
+Exemple : « Prépare une ressource publique HTTPS désactivée nommée Démo sur Maison, `demo.example.org` vers `http://192.0.2.1:8080`. » L’outil `create_public` attend `siteId`, `name`, `hostname` (nom complet sous un domaine vérifié), `destination` (IP ou FQDN), `port` et `scheme` (`http` ou `https` interne). Le HTTPS externe est obligatoire. L’aperçu et les réglages de confirmation habituels s’appliquent.
+
+**Pangolin 1.28.3 peut activer brièvement la ressource vide.** Le plugin ne transmet aucune destination à la création. Il désactive la ressource et contrôle son identité, le HTTPS, sa désactivation et l’absence de cible avant d’ajouter une cible désactivée. Il relit ensuite les deux objets. Ces appels ne sont pas atomiques. En cas d’erreur, vérifier la ressource et les cibles dans Pangolin avant toute nouvelle tentative : des objets incomplets peuvent subsister. Aucune suppression ni relance automatique.
+
+Ce n’est pas un partage temporaire. Régler la protection et l’expiration dans Pangolin avant d’activer **la cible et la ressource**. Aucun PIN, aucune expiration ni vérification réseau ou du certificat ne sont fournis.
 
 ## Applications web privées
 

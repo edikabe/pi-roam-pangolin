@@ -112,7 +112,12 @@ export function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["confi
 			<div ref={top} />
 			<strong>
 				{config.org || t("newInstance")} ·{" "}
-				{[config.write && t("privateCreation"), config.edit && t("editing"), config.remove && t("deletion")]
+				{[
+					config.write && t("privateCreation"),
+					config.publicWrite && t("publicCreation"),
+					config.edit && t("editing"),
+					config.remove && t("deletion"),
+				]
 					.filter(Boolean)
 					.join(" · ") || t("readOnly")}
 			</strong>
@@ -128,7 +133,11 @@ export function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["confi
 						{t("cancel")}
 					</button>{" "}
 					<button type="button" disabled={pending.expires <= Date.now()} onClick={() => decide(true)}>
-						{pending.remove ? t("confirmRemove") : pending.create ? t("confirmCreate") : t("confirmEdit")}
+						{pending.remove
+							? t("confirmRemove")
+							: pending.create || pending.createPublic
+								? t("confirmCreate")
+								: t("confirmEdit")}
 					</button>
 				</fieldset>
 			)}
@@ -151,6 +160,7 @@ export function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["confi
 								url: String(f.get("url")).trim(),
 								org: String(f.get("org")).trim(),
 								write: f.has("write"),
+								publicWrite: f.has("publicWrite"),
 								edit: f.has("edit"),
 								remove: f.has("remove"),
 								autoApply: f.has("autoApply"),
@@ -170,6 +180,9 @@ export function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["confi
 						</label>
 						<label>
 							{t("orgId")} <input name="org" required defaultValue={config.org} />
+						</label>
+						<label>
+							<input name="publicWrite" type="checkbox" defaultChecked={config.publicWrite} /> {t("allowPublic")}
 						</label>
 						<label>
 							<input name="write" type="checkbox" defaultChecked={config.write} /> {t("allowCreate")}
@@ -199,7 +212,8 @@ export function Inventory({ held }: Pick<ThingViewProps<typeof Instance, ["confi
 								[
 									["url", "api"],
 									["org", "org"],
-									["write", "creation"],
+									["write", "privateCreation"],
+									["publicWrite", "publicCreation"],
 									["edit", "editing"],
 									["remove", "deletion"],
 									["autoApply", "autoPermission"],

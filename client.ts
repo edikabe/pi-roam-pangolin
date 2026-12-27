@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
-import type { Change, Draft, Removal, Settings } from "./contract.ts";
-import { problem } from "./messages.ts";
+import type { Change, Draft, PublicDraft, Removal, Settings } from "./contract.ts";
+import { fr, problem } from "./messages.ts";
 export function normalize(c: Settings) {
 	const u = new URL(c.url.trim());
 	if (
@@ -108,7 +108,10 @@ export function api(settings: Settings, key: string, send = fetch) {
 		body?: object,
 		method: "GET" | "PUT" | "POST" | "DELETE" = body ? "PUT" : "GET",
 	) {
-		const prefix = method === "POST" || method === "DELETE" ? c.url : `${c.url}/org/${c.org}`;
+		const prefix =
+			path.startsWith("public-resource/") || method === "POST" || method === "DELETE"
+				? c.url
+				: `${c.url}/org/${c.org}`;
 		const res = await send(`${prefix}/${path}`, {
 			method,
 			headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -143,6 +146,97 @@ export function api(settings: Settings, key: string, send = fetch) {
 			if (!items.length) break;
 		}
 		throw problem("incomplete");
+	}
+	async function createPublic(h: PublicDraft) {
+		if (!c.publicWrite) throw problem("notAllowed");
+		const ip = validate(h);
+		const hostname = h.hostname.trim().toLowerCase();
+		const name = h.name.trim();
+		if (!["http", "https"].includes(h.scheme)) throw problem("invalidScheme");
+		if (
+			hostname.length > 253 ||
+			!hostname.split(".").every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+		)
+			throw problem("invalidPublicHost");
+		const sites = (await list("sites")).filter((s) => s.siteId === h.siteId);
+		const site = sites[0];
+		if (!site || sites.length !== 1) throw problem("notFound");
+		const domains = (await list("domains"))
+			.filter(
+				(d) =>
+					typeof d.baseDomain === "string" &&
+					(hostname === d.baseDomain.toLowerCase() || hostname.endsWith(`.${d.baseDomain.toLowerCase()}`)),
+			)
+			.sort((a, b) => String(b.baseDomain).length - String(a.baseDomain).length);
+		const domain = domains[0];
+		if (
+			!domain ||
+			typeof domain.domainId !== "string" ||
+			!domain.domainId ||
+			domain.verified !== true ||
+			domain.failed ||
+			(domains[1] && String(domain.baseDomain).length === String(domains[1].baseDomain).length)
+		)
+			throw problem("missingDomain");
+		const subdomain = hostname.slice(0, -String(domain.baseDomain).length - 1);
+		if (!subdomain) throw problem("invalidPublicHost");
+		const matches = (r: Row) => String(r.fullDomain ?? "").toLowerCase() === hostname;
+		if (
+			(await list("public")).some((r) => matches(r) || String(r.name).toLowerCase() === name.toLowerCase()) ||
+			(await list("private")).some(matches)
+		)
+			throw problem("publicDuplicate");
+		const resource = { name, mode: "http", domainId: domain.domainId, subdomain };
+		const target = { siteId: h.siteId, ip, port: h.port, mode: "http", method: h.scheme, enabled: false };
+		const address = isIP(ip) === 6 ? `[${ip}]` : ip;
+		return plan(
+			[
+				`${fr.publicHeading} : ${show(name)}`,
+				`${fr.site} : ${show(site.name)} (#${h.siteId})`,
+				`${fr.address} : https://${hostname} → ${h.scheme}://${address}:${h.port}`,
+				fr.publicNotice,
+			],
+			{ resource, target },
+			async () => {
+				// 1.28.3 does not accept enabled at creation. Never pass the target in this request.
+				try {
+					const created = await request("public-resource", resource);
+					const id = created.resourceId;
+					const path = `public-resource/${id}`;
+					const identity = { resourceId: id, orgId: c.org, ...resource, fullDomain: hostname, ssl: true };
+					const same = (row: Row, expected: Row) => Object.entries(expected).every(([key, v]) => row?.[key] === v);
+					if (!Number.isSafeInteger(id) || id < 1 || !same(created, identity)) throw problem("publicIncomplete");
+					const disabled = { ...identity, enabled: false };
+					if (!same(await request(path, { enabled: false }, "POST"), disabled)) throw problem("publicIncomplete");
+					async function verify(count: number) {
+						const data = await request(`${path}/targets?limit=2&offset=0`);
+						if (
+							!Array.isArray(data.targets) ||
+							data.pagination?.total !== count ||
+							data.pagination.offset !== 0 ||
+							data.targets.length !== count
+						)
+							throw problem("publicIncomplete");
+						const state = await request(path);
+						if (!same(state, disabled)) throw problem("publicIncomplete");
+						return data.targets;
+					}
+					await verify(0);
+					const added = await request(`${path}/target`, target, "PUT");
+					const targetId = added.targetId;
+					const expected = { ...target, resourceId: id, targetId };
+					if (!Number.isSafeInteger(targetId) || targetId < 1 || !same(added, expected))
+						throw problem("publicIncomplete");
+					const targets = await verify(1);
+					if (!same(targets[0], expected)) throw problem("publicIncomplete");
+					return { ...disabled, target: expected };
+				} catch (error) {
+					if (error instanceof Error && error.message === "Pangolin HTTP 403") throw problem("publicDenied");
+					if (error instanceof Error && error.message === fr.rateLimited) throw problem("publicLimited");
+					throw problem("publicIncomplete");
+				}
+			},
+		);
 	}
 	async function create(h: Draft) {
 		if (!c.write) throw problem("readOnlyInstance");
@@ -326,5 +420,5 @@ export function api(settings: Settings, key: string, send = fetch) {
 			},
 		);
 	}
-	return { list, create, update, remove };
+	return { list, create, createPublic, update, remove };
 }

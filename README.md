@@ -2,7 +2,7 @@
 
 [Français](README.fr.md) · [Browse all Pi Roam plugins by edikabe](https://edikabe.github.io/pi-roam-plugins/)
 
-Browse sites, domains and public or private resources. Create private hosts and web apps, preview edits and review deletions. The panel requires **macOS** for Keychain access. This is an independent community plugin.
+Browse sites, domains and public or private resources. Create private hosts and web apps, prepare disabled public HTTPS resources, preview edits and review deletions. The panel requires **macOS** for Keychain access. This is an independent community plugin.
 
 The panel follows the language selected in Pi Roam or the browser language in automatic mode (English and French, with English as fallback). Switching languages updates the open panel, including shared previews. Names, addresses, identifiers, protocol values and raw Pangolin statuses remain unchanged.
 
@@ -13,11 +13,21 @@ The panel follows the language selected in Pi Roam or the browser language in au
 3. In macOS Keychain Access on the server, add a generic password to the login keychain. Use the exact service name shown in the panel, your organization ID as account and a least-privilege organization API key as password. Never use a root key. Click **Sites** to test.
 4. Enable creation, edits or deletion separately if needed. By default a human editor must approve the preview within ten minutes. The owner can opt into **Run without human confirmation** to let agents apply permitted changes after the preview, including deletions if enabled. Share the panel only with trusted editors. See [Contributing](CONTRIBUTING.md) to run tests.
 
+## Prepare a public HTTPS resource
+
+In **Connection**, enable **Allow agents to create disabled public HTTPS resources and targets** and confirm the configuration. This permission starts off, including on upgraded panels. It does not grant general editing or deletion. The API key must list sites, domains and both inventories, create, read and update public resources, and list and create targets.
+
+Ask: “Prepare a disabled public HTTPS resource called Demo at `demo.example.org` on Home, pointing to `http://192.0.2.1:8080`.” The `create_public` tool takes `siteId`, `name`, `hostname` (full name under a verified domain), `destination` (IP or FQDN), `port` and `scheme` (`http` or `https` internally). External HTTPS is mandatory. The normal preview and owner-controlled confirmation settings apply.
+
+**Pangolin 1.28.3 can briefly enable the empty resource.** The plugin sends no destination at creation. It disables the resource and checks HTTPS, identity, disabled state and the absence of targets before adding a disabled target. It reads both back. These calls are not atomic. After an error, inspect the resource and targets in Pangolin before retrying: partial objects may remain. No automatic deletion or retry.
+
+This is not a temporary share. Set access rules and any expiry in Pangolin before enabling **both** the target and the resource. No PIN, expiry, live connectivity or certificate check is provided.
+
 ## Credentials and private TCP hosts
 
 The Keychain service name is `edikabe.pangolin:` followed by the API URL without a trailing slash. The plugin reads the key with macOS `security`. Panels for the same URL and organization share the key. Removing the panel does not remove the key.
 
-Click **Sites**, **Domains**, **Private** or **Public**. Each inventory requires its corresponding list permission. Creation also requires private resource creation permission and the matching panel setting. If you receive HTTP 429, wait before retrying. Refresh the inventory before retrying a failed write.
+Click **Sites**, **Domains**, **Private** or **Public**. Each inventory requires its corresponding list permission. Private creation also requires private resource creation permission and the matching panel setting. If you receive HTTP 429, wait before retrying. Refresh the inventory before retrying a failed write.
 
 Ask your agent: “Create Grafana on the Home site, destination 192.0.2.1, TCP port 3000.” The tool checks the site and looks for duplicates. It creates a private host without explicit user, role or client assignments. Check inherited access in Pangolin.
 

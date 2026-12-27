@@ -38,6 +38,7 @@ it("updates the open inventory and shared preview when the reader switches langu
 						if (kind === "domains") throw problem("missingKey");
 						return JSON.stringify([{ siteId: 12, name: "Nom", online: true, resourceCount: 12345 }]);
 					},
+					createPublic: async () => "",
 					create: async () => "",
 					update: async () => "",
 					remove: async () => "",

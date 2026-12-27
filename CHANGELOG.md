@@ -1,3 +1,17 @@
+## [0.3.0] - 2026-12-27
+
+### Added
+
+- Agent tool `create_public`: provision a public HTTPS resource with a disabled HTTP(S) target. Requires separate owner opt-in, a preview and verified disabled state before attaching the target. No automatic activation.
+- English and French UI following Pi Roam’s language, including live preview translation, confirmations, accessible labels, errors, local times and counts. English is the fallback.
+- Clearer two-step configuration with compact, prominent buttons.
+
+### Ajouts
+
+- Outil `create_public` : préparer une ressource publique HTTPS et sa cible HTTP(S) désactivées. Autorisation distincte, aperçu et vérification de la désactivation avant raccordement. Aucune activation automatique.
+- Interface en anglais et en français selon la langue de Pi Roam, y compris la traduction à chaud des aperçus, les confirmations, les libellés accessibles, les erreurs, les heures et les nombres. L’anglais est la langue de repli.
+- Configuration en deux étapes avec des boutons plus visibles et compacts.
+
 ## [0.2.0]
 
 ### Added
