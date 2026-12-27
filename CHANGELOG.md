@@ -1,3 +1,13 @@
+## [0.3.1] - 2026-12-27
+
+### Changed
+
+- Replaced the generic plus icon with a shield and three connected nodes. The icon follows the light or dark theme. No changes to permissions or stored data.
+
+### Modifications
+
+- Remplacement du « + » par un bouclier à trois nœuds reliés. L’icône s’adapte aux thèmes clair et sombre. Aucun changement des autorisations ou des données enregistrées.
+
 ## [0.3.0] - 2026-12-27
 
 ### Added
